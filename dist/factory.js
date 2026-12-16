@@ -31,6 +31,42 @@ function hasConversationHistory(session) {
     }
     return false;
 }
+/**
+ * Resolve Pi's model route with explicit precedence:
+ * plugin `model` override > DSH session provider/model (provider-mapped) > Pi default.
+ */
+export function resolvePiModel(configuredModel, requested, providerMap) {
+    let provider = '';
+    let model = '';
+    const requestedModel = requested?.model;
+    if (requestedModel !== undefined && requestedModel !== '') {
+        const slash = requestedModel.indexOf('/');
+        if (requested?.provider !== undefined && requested.provider !== '') {
+            provider = requested.provider;
+            model = requestedModel;
+        }
+        else if (slash > 0) {
+            provider = requestedModel.slice(0, slash);
+            model = requestedModel.slice(slash + 1);
+        }
+        else {
+            model = requestedModel;
+        }
+    }
+    const overrideRoute = (configuredModel ?? '').trim();
+    const mappedProvider = providerMap?.[provider] ?? provider;
+    const route = overrideRoute !== ''
+        ? overrideRoute
+        : mappedProvider !== '' && model !== ''
+            ? `${mappedProvider}/${model}`
+            : undefined;
+    return {
+        ...(route === undefined ? {} : { route }),
+        override: overrideRoute !== '',
+        provider,
+        model,
+    };
+}
 export class PiAgentFactory {
     options;
     registryCtx;
@@ -129,31 +165,9 @@ export class PiAgentFactory {
         ownerCtx.fiber.assertActive();
         if (signal?.aborted)
             throw new Error(`agent "${id}" creation aborted`);
-        // The requested per-agent model route wins over the factory default. This
-        // is what lets a delegated child (whose `agentOptions` come from
-        // tool-subagent's config) run on a fixed model like `provider/model`
-        // while the top-level session keeps the factory default.
         const requested = agentOptions;
-        const defaultRoute = (this.options.model ?? '').trim();
-        const defaultSlash = defaultRoute.indexOf('/');
-        let provider = defaultSlash > 0 ? defaultRoute.slice(0, defaultSlash) : '';
-        let modelId = defaultSlash > 0 ? defaultRoute.slice(defaultSlash + 1) : defaultRoute;
-        const requestedModel = requested?.model;
-        if (requestedModel !== undefined && requestedModel !== '') {
-            const requestedSlash = requestedModel.indexOf('/');
-            if (requested?.provider !== undefined && requested.provider !== '') {
-                provider = requested.provider;
-                modelId = requestedModel;
-            }
-            else if (requestedSlash > 0) {
-                provider = requestedModel.slice(0, requestedSlash);
-                modelId = requestedModel.slice(requestedSlash + 1);
-            }
-            else {
-                modelId = requestedModel;
-            }
-        }
-        const modelRoute = provider !== '' && modelId !== '' ? `${provider}/${modelId}` : undefined;
+        const resolvedModel = resolvePiModel(this.options.model, requested, this.options.providerMap);
+        const { provider, model: modelId, route: modelRoute, override } = resolvedModel;
         // The Pi native session is the context authority. Its stable id ties the
         // DSH session to the same Pi session across DSH restarts; DSH only mirrors
         // Pi's events for its own UI and never rewrites Pi's session file.
@@ -162,6 +176,8 @@ export class PiAgentFactory {
         const rpc = new PiRpcClient({
             cwd,
             model: modelRoute,
+            strictModel: override,
+            settings: this.options.settings,
             piPath: this.options.piPath,
             sessionId: piSessionId,
             logger: this.options.logger,
@@ -208,6 +224,8 @@ export class PiAgentFactory {
             },
             rpc,
             cwd,
+            modelOverride: override ? modelRoute : undefined,
+            providerMap: this.options.providerMap,
             idleTimeoutMs: this.options.idleTimeoutMs,
         });
         // Creation-window composition (the AgentFactory contract): flush seed data,

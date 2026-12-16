@@ -300,6 +300,8 @@ export class PiAgent {
     unwatch;
     unwatchExit;
     idleTimeoutMs;
+    modelOverride;
+    providerMap;
     _status = 'idle';
     pendingIdle = [];
     driver = null;
@@ -328,6 +330,8 @@ export class PiAgent {
         this.logger = options.logger;
         const idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
         this.idleTimeoutMs = Number.isFinite(idleTimeoutMs) && idleTimeoutMs > 0 ? idleTimeoutMs : 0;
+        this.modelOverride = options.modelOverride?.trim() || undefined;
+        this.providerMap = options.providerMap ?? {};
         this.id = options.session.id;
         this.options = options.agentOptions;
         this.session = options.session;
@@ -345,11 +349,18 @@ export class PiAgent {
             current: () => this.selection,
             select: (selection) => {
                 this.selection = { ...selection };
+                // An explicit plugin model pins Pi; DSH's own selector may still change
+                // the DSH session route, but it must not move Pi off the configured model.
+                if (this.modelOverride !== undefined)
+                    return;
                 if (this.driver === null)
                     this.clearIdleTimer();
+                const provider = this.providerMap[selection.provider] ?? selection.provider;
                 void this.rpc
-                    .setModel(selection.provider, selection.model)
-                    .catch(() => undefined)
+                    .setModel(provider, selection.model)
+                    .catch((error) => {
+                    this.logger?.(`[pi:model-error] set_model ${provider}/${selection.model} failed: ${error instanceof Error ? error.message : String(error)}`);
+                })
                     .finally(() => {
                     if (!this.disposed && this.driver === null)
                         this.armIdleTimer();

@@ -17,6 +17,7 @@ import { EventEmitter } from 'node:events';
 import { resolve } from 'node:path';
 import { RpcClient } from '@earendil-works/pi-coding-agent';
 import { piSpawnSpec } from "./spawn-pi.js";
+import { preparePiSettingsOverlay } from "./pi-settings.js";
 /** How long Pi gets to exit after stdin EOF / SIGTERM before we escalate. */
 const STOP_EOF_GRACE_MS = 700;
 const STOP_TERM_GRACE_MS = 1000;
@@ -118,10 +119,12 @@ export class PiRpcClient {
     childNeedsTreeKill = false;
     startFailures = [];
     stopRequested = false;
+    preferredModel;
     constructor(options) {
         this.options = options;
         this.cwd = resolve(options.cwd);
         this.logger = options.logger;
+        this.preferredModel = options.model !== undefined && options.model.trim() !== '' ? options.model.trim() : undefined;
         // The official client's protocol engine is used without its `start()`;
         // process lifecycle is injected per child so it owns send/response/event
         // handling from the very first command.
@@ -206,6 +209,10 @@ export class PiRpcClient {
         }
         if (this.state === 'ready' && this.currentState !== undefined)
             return this.currentState;
+        const overlay = this.options.settings === undefined
+            ? undefined
+            : preparePiSettingsOverlay({ overrides: this.options.settings });
+        const agentDir = overlay?.agentDir;
         this.state = 'starting';
         this.currentState = undefined;
         // A stable Pi session id is owned by Pi's native session store; without
@@ -215,11 +222,14 @@ export class PiRpcClient {
             : ['--mode', 'rpc', '--no-session'];
         const spec = piSpawnSpec(this.options.piPath, args);
         this.childNeedsTreeKill = process.platform === 'win32' && spec.windowsVerbatimArguments === true;
+        const childEnv = { ...(spec.env ?? process.env) };
+        if (agentDir !== undefined)
+            childEnv.PI_CODING_AGENT_DIR = agentDir;
         let child;
         try {
             child = spawn(spec.command, spec.args, {
                 cwd: this.cwd,
-                env: spec.env ?? process.env,
+                env: childEnv,
                 stdio: ['pipe', 'pipe', 'pipe'],
                 shell: spec.shell,
                 ...(spec.windowsVerbatimArguments === undefined
@@ -278,11 +288,19 @@ export class PiRpcClient {
             this.currentState = state;
             this.state = 'ready';
             this.startFailures = [];
-            if (this.options.model !== undefined && this.options.model !== '') {
-                const slash = this.options.model.indexOf('/');
-                const provider = slash > 0 ? this.options.model.slice(0, slash) : '';
-                const modelId = slash > 0 ? this.options.model.slice(slash + 1) : this.options.model;
-                void this.setModel(provider, modelId).catch(() => undefined);
+            const route = this.preferredModel;
+            if (route !== undefined) {
+                const slash = route.indexOf('/');
+                const provider = slash > 0 ? route.slice(0, slash) : '';
+                const modelId = slash > 0 ? route.slice(slash + 1) : route;
+                if (this.options.strictModel === true) {
+                    await this.setModel(provider, modelId);
+                }
+                else {
+                    void this.setModel(provider, modelId).catch((error) => {
+                        this.logger?.(`[pi:model-error] set_model ${provider}/${modelId} failed: ${error instanceof Error ? error.message : String(error)}`);
+                    });
+                }
             }
             return state;
         }
@@ -451,6 +469,7 @@ export class PiRpcClient {
         await this.ensureStarted();
         this.logger?.(`[pi:cmd] set_model ${provider}/${modelId}`);
         await this.client.setModel(provider, modelId);
+        this.preferredModel = provider !== '' ? `${provider}/${modelId}` : modelId;
     }
     /** Read current session state (used to verify resumed sessions). */
     async getState() {

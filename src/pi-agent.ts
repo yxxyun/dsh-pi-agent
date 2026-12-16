@@ -66,6 +66,10 @@ export interface PiAgentOptions {
   rpc: PiRpcClient
   /** Working directory reported on the session header. */
   cwd: string
+  /** Explicit Pi model route (`provider/model`); wins over DSH session selection. */
+  modelOverride?: string
+  /** DSH provider id -> Pi provider id when forwarding DSH model selections. */
+  providerMap?: Readonly<Record<string, string>>
   /** Stop an idle Pi child after this many milliseconds; 0 disables. */
   idleTimeoutMs?: number
   /** Diagnostics sink for image resolution and protocol notices. */
@@ -384,6 +388,8 @@ export class PiAgent implements Agent {
   private readonly unwatch: () => void
   private readonly unwatchExit: () => void
   private readonly idleTimeoutMs: number
+  private readonly modelOverride: string | undefined
+  private readonly providerMap: Readonly<Record<string, string>>
 
   private _status: AgentStatus = 'idle'
   private pendingIdle: (() => void)[] = []
@@ -414,6 +420,8 @@ export class PiAgent implements Agent {
     this.logger = options.logger
     const idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS
     this.idleTimeoutMs = Number.isFinite(idleTimeoutMs) && idleTimeoutMs > 0 ? idleTimeoutMs : 0
+    this.modelOverride = options.modelOverride?.trim() || undefined
+    this.providerMap = options.providerMap ?? {}
     this.id = options.session.id
     this.options = options.agentOptions
     this.session = options.session
@@ -431,10 +439,16 @@ export class PiAgent implements Agent {
       current: () => this.selection,
       select: (selection: Readonly<ModelSelection>) => {
         this.selection = { ...selection }
+        // An explicit plugin model pins Pi; DSH's own selector may still change
+        // the DSH session route, but it must not move Pi off the configured model.
+        if (this.modelOverride !== undefined) return
         if (this.driver === null) this.clearIdleTimer()
+        const provider = this.providerMap[selection.provider] ?? selection.provider
         void this.rpc
-          .setModel(selection.provider, selection.model)
-          .catch(() => undefined)
+          .setModel(provider, selection.model)
+          .catch((error: unknown) => {
+            this.logger?.(`[pi:model-error] set_model ${provider}/${selection.model} failed: ${error instanceof Error ? error.message : String(error)}`)
+          })
           .finally(() => {
             if (!this.disposed && this.driver === null) this.armIdleTimer()
           })

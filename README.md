@@ -236,7 +236,9 @@ dsh plugin --profile <name> add "file:/absolute/path/dsh-pi-agent-0.3.0.tgz"
 | --- | --- | --- | --- |
 | `piPath` | `string` | 内置 Pi CLI | 覆盖 Pi 可执行文件；默认使用插件依赖的 bundled CLI，`'pi'` 也回退到内置 CLI |
 | `cwd` | `string` | `process.cwd()` | Pi 会话的回退工作目录（会话自身工作空间的 `cwd` 优先） |
-| `model` | `string` | — | Pi 模型路由（`provider/model`）；会话自身的模型选择优先 |
+| `model` | `string` | — | Pi 显式模型路由（`provider/model`）；设置后覆盖 DSH 会话模型并固定 Pi 模型 |
+| `providerMap` | `object` | `{}` | 跟随 DSH 会话模型时，把 DSH provider id 映射为 Pi provider id；例如 `dsh-openkodo: openkodo` |
+| `settings` | `object` | `{}` | 合并进 Pi `settings.json` 的覆盖项（如 `shellPath`、`shellCommandPrefix`、`defaultTools`、`defaultThinkingLevel`、`compaction`）；设置后由插件生成运行时 `agent-dir` 并链接复用原 Pi 的凭据、模型目录、会话和 npm 扩展 |
 | `idleTimeoutMs` | `number` | `300000` | 无进行中的 turn 时，空闲多久后停止 Pi 子进程（毫秒）；`0` 禁用 |
 | `debug` | `boolean` | `false` | 将协议诊断追加到 `<os tmpdir>/dsh-pi-agent.log` |
 | `modeAware` | `boolean` | `true` | 只把 `pi` 预设路由到 Pi；`false` = 每个会话都用 Pi |
@@ -246,6 +248,10 @@ dsh plugin --profile <name> add "file:/absolute/path/dsh-pi-agent-0.3.0.tgz"
 | `presetOrder` | `number` | `5` | 预设排序顺序 |
 | `registerPreset` | `boolean` | `true` | 是否把预设加入选择器 |
 | `fallbackEngine` | `'native' \| 'pi'` | `'native'` | 未指定预设的会话所用引擎 |
+
+模型选择优先级：`model` 配置 > DSH 会话模型（经 `providerMap` 映射） > Pi 自身默认模型。`model` 指定失败会使启动报错；DSH 模型映射后仍无法在 Pi 中找到时会记录 `[pi:model-error]` 诊断日志并保留 Pi 当前模型。
+
+`settings` 由插件生成到 `~/.dsh/pi-agent/runtime/agent/settings.json`，再以合并后的配置加上指向原 `~/.pi/agent` 资源的链接启动 Pi；原 Pi 的 `settings.json` 不会被改写。未配置 `settings`（空对象）时保持直接使用原 Pi agent 目录。凭据、模型目录和扩展安装仍由 Pi 原目录管理，插件不复制密钥。
 
 ## 调试
 

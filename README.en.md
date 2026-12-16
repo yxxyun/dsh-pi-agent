@@ -246,7 +246,9 @@ Mount in the profile patch layer (`cordis.patch.yml`):
 | --- | --- | --- | --- |
 | `piPath` | `string` | bundled Pi CLI | Override the Pi executable; defaults to the plugin dependency's bundled CLI, and `'pi'` also falls back to the bundled CLI |
 | `cwd` | `string` | `process.cwd()` | Fallback working directory for Pi sessions (a session's own workspace `cwd` wins) |
-| `model` | `string` | — | Pi model route (`provider/model`); a session's own model selection wins |
+| `model` | `string` | — | Explicit Pi model route (`provider/model`); overrides DSH session selection and pins Pi's model |
+| `providerMap` | `object` | `{}` | Map DSH provider ids to Pi provider ids when following DSH session models; e.g. `dsh-openkodo: openkodo` |
+| `settings` | `object` | `{}` | Overrides merged into Pi `settings.json` (e.g. `shellPath`, `shellCommandPrefix`, `defaultTools`, `defaultThinkingLevel`, `compaction`); when set, the plugin launches Pi from a generated runtime `agent-dir` that links the original credentials, model catalog, sessions, and npm packages |
 | `idleTimeoutMs` | `number` | `300000` | Stop the Pi child after this much idle time with no active turn (ms); `0` disables |
 | `debug` | `boolean` | `false` | Append protocol diagnostics to `<os tmpdir>/dsh-pi-agent.log` |
 | `modeAware` | `boolean` | `true` | Route only the `pi` preset to Pi; `false` = Pi for every session |
@@ -256,6 +258,10 @@ Mount in the profile patch layer (`cordis.patch.yml`):
 | `presetOrder` | `number` | `5` | Preset sort order |
 | `registerPreset` | `boolean` | `true` | Add the preset to the picker |
 | `fallbackEngine` | `'native' \| 'pi'` | `'native'` | Engine for sessions that name no preset |
+
+Model precedence: `model` config > DSH session model (provider-mapped via `providerMap`) > Pi's own default. A failing explicit `model` fails startup; a mapped DSH model that Pi cannot find logs `[pi:model-error]` and keeps Pi's current model.
+
+`settings` is written to `~/.dsh/pi-agent/runtime/agent/settings.json`, merged over the original Pi settings, and Pi starts with links to the original `~/.pi/agent` resources; the original Pi `settings.json` is never modified. An empty `settings` object keeps using the original Pi agent directory directly. Credentials, model catalogs, and package installation stay in Pi's original directory; the plugin does not copy secrets.
 
 ## Debugging
 

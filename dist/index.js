@@ -22,7 +22,11 @@
  *       config:
  *         # piPath: '/absolute/path/to/pi'  # optional override
  *         cwd: '/path/to/your/project'
- *         model: 'provider/model'           # e.g. anthropic/claude-sonnet-4-5
+ *         # model: 'openkodo/deepseek-v4.1-flash-1214' # explicit Pi override
+ *         # providerMap:                   # follow DSH model via in-house provider id
+ *         #   dsh-openkodo: openkodo
+ *         # settings:
+ *         #   shellPath: 'D:/scoop/apps/niubash/current/niu.exe'
  *         # idleTimeoutMs: 300000           # 0 disables idle shutdown
  *         # presetName: 'PI 模式'            # roster label
  *         # presetId: 'pi'                  # preset identity
@@ -44,6 +48,8 @@ export const Config = z.object({
     piPath: z.string(),
     cwd: z.string(),
     model: z.string(),
+    providerMap: z.dict(z.string()).default({}),
+    settings: z.dict(z.any()).default({}),
     idleTimeoutMs: z.number(),
     debug: z.boolean(),
     modeAware: z.boolean(),
@@ -76,6 +82,8 @@ export function apply(ctx, config) {
             piPath: config.piPath,
             cwd,
             model: config.model,
+            providerMap: config.providerMap,
+            settings: config.settings,
             idleTimeoutMs: config.idleTimeoutMs,
             logger,
             trace,

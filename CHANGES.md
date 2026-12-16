@@ -114,6 +114,16 @@ Upstream targeted **DSH 0.1.0-rc.7**. This tree is ported to **DSH 0.3.0-rc.2**
   no turn is active, and the next command lazily restarts it with the same
   stable `--session-id`; idle-stop exits are ignored so a prompt arriving
   during shutdown still starts a fresh child instead of failing the turn.
+- Model precedence is now plugin `model` override > DSH session
+  `provider/model` (translated through `providerMap`) > Pi default. Explicit
+  overrides are strict (startup fails when Pi rejects the model), DSH-mapped
+  model failures log `[pi:model-error]`, and Pi remembers the last applied
+  route across child restarts.
+- Added `settings` config: plugin overrides are merged into a generated Pi
+  `settings.json` under `~/.dsh/pi-agent/runtime/agent`; the generated agent
+  dir links back to the original Pi credentials, models, sessions, and npm
+  packages so launches share them without copying secrets or rewriting the
+  user's Pi settings file.
 - `src/pi-agent.ts` subscribes to `rpc.onExit`, abandons the in-flight stream
   attempt, and releases turn-settlement waiters so a crash cannot leave a turn
   hanging.

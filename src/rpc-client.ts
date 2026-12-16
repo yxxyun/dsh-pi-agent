@@ -18,6 +18,7 @@ import { EventEmitter } from 'node:events'
 import { resolve } from 'node:path'
 import { RpcClient, type RpcSessionState } from '@earendil-works/pi-coding-agent'
 import { piSpawnSpec } from './spawn-pi.ts'
+import { preparePiSettingsOverlay } from './pi-settings.ts'
 
 /** Minimal structural types mirroring Pi's RPC events (kept local for loose event handling). */
 
@@ -56,6 +57,10 @@ export interface PiRpcClientOptions {
   cwd: string
   /** Initial model route (`provider/model`), e.g. `anthropic/claude-sonnet-4-5`. */
   model?: string
+  /** Fail startup when the requested model cannot be applied (used for explicit plugin overrides). */
+  strictModel?: boolean
+  /** Pi settings.json overrides applied through a generated agent-dir. */
+  settings?: Readonly<Record<string, unknown>>
   /**
    * Stable Pi-native session id. Pi opens the existing session for this id in
    * the current directory, or creates one when absent, and owns its storage
@@ -198,11 +203,13 @@ export class PiRpcClient {
   private childNeedsTreeKill = false
   private startFailures: number[] = []
   private stopRequested = false
+  private preferredModel: string | undefined
 
   constructor(options: PiRpcClientOptions) {
     this.options = options
     this.cwd = resolve(options.cwd)
     this.logger = options.logger
+    this.preferredModel = options.model !== undefined && options.model.trim() !== '' ? options.model.trim() : undefined
 
     // The official client's protocol engine is used without its `start()`;
     // process lifecycle is injected per child so it owns send/response/event
@@ -291,6 +298,10 @@ export class PiRpcClient {
     }
     if (this.state === 'ready' && this.currentState !== undefined) return this.currentState
 
+    const overlay = this.options.settings === undefined
+      ? undefined
+      : preparePiSettingsOverlay({ overrides: this.options.settings })
+    const agentDir = overlay?.agentDir
     this.state = 'starting'
     this.currentState = undefined
 
@@ -301,11 +312,13 @@ export class PiRpcClient {
       : ['--mode', 'rpc', '--no-session']
     const spec = piSpawnSpec(this.options.piPath, args)
     this.childNeedsTreeKill = process.platform === 'win32' && spec.windowsVerbatimArguments === true
+    const childEnv = { ...(spec.env ?? process.env) }
+    if (agentDir !== undefined) childEnv.PI_CODING_AGENT_DIR = agentDir
     let child: ChildProcess
     try {
       child = spawn(spec.command, spec.args, {
         cwd: this.cwd,
-        env: spec.env ?? process.env,
+        env: childEnv,
         stdio: ['pipe', 'pipe', 'pipe'],
         shell: spec.shell,
         ...(spec.windowsVerbatimArguments === undefined
@@ -365,11 +378,18 @@ export class PiRpcClient {
       this.currentState = state
       this.state = 'ready'
       this.startFailures = []
-      if (this.options.model !== undefined && this.options.model !== '') {
-        const slash = this.options.model.indexOf('/')
-        const provider = slash > 0 ? this.options.model.slice(0, slash) : ''
-        const modelId = slash > 0 ? this.options.model.slice(slash + 1) : this.options.model
-        void this.setModel(provider, modelId).catch(() => undefined)
+      const route = this.preferredModel
+      if (route !== undefined) {
+        const slash = route.indexOf('/')
+        const provider = slash > 0 ? route.slice(0, slash) : ''
+        const modelId = slash > 0 ? route.slice(slash + 1) : route
+        if (this.options.strictModel === true) {
+          await this.setModel(provider, modelId)
+        } else {
+          void this.setModel(provider, modelId).catch((error: unknown) => {
+            this.logger?.(`[pi:model-error] set_model ${provider}/${modelId} failed: ${error instanceof Error ? error.message : String(error)}`)
+          })
+        }
       }
       return state
     } catch (error: unknown) {
@@ -545,6 +565,7 @@ export class PiRpcClient {
     await this.ensureStarted()
     this.logger?.(`[pi:cmd] set_model ${provider}/${modelId}`)
     await this.client.setModel(provider, modelId)
+    this.preferredModel = provider !== '' ? `${provider}/${modelId}` : modelId
   }
 
   /** Read current session state (used to verify resumed sessions). */

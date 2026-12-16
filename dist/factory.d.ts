@@ -11,15 +11,34 @@
  * so DSH's frontend, hooks, and session log work unchanged.
  */
 import type { Context } from '@deepseek-ai/cordis';
-import type { AgentFactory, AgentHandle, CreateAgentFromDataOptions, CreateAgentOptions, ResumeAgentOptions } from '@deepseek-ai/dsh-agent';
+import type { AgentFactory, AgentHandle, AgentOptions, CreateAgentFromDataOptions, CreateAgentOptions, ResumeAgentOptions } from '@deepseek-ai/dsh-agent';
 import type { SessionData } from '@deepseek-ai/dsh-session-data';
+export interface ResolvedPiModel {
+    /** Route to apply in Pi; undefined keeps Pi's restored/default model. */
+    route?: string;
+    /** True when the plugin's `model` config pins Pi's model. */
+    override: boolean;
+    /** DSH session provider before providerMap, used for agentOptions fallback. */
+    provider: string;
+    /** DSH session model id. */
+    model: string;
+}
+/**
+ * Resolve Pi's model route with explicit precedence:
+ * plugin `model` override > DSH session provider/model (provider-mapped) > Pi default.
+ */
+export declare function resolvePiModel(configuredModel: string | undefined, requested: Pick<AgentOptions, 'provider' | 'model'> | undefined, providerMap: Readonly<Record<string, string>> | undefined): ResolvedPiModel;
 export interface PiFactoryOptions {
     /** Pi executable override (defaults to the plugin's bundled Pi CLI). */
     piPath?: string;
     /** Working directory for Pi sessions (defaults to process.cwd()). */
     cwd: string;
-    /** Pi model route (`provider/model`, e.g. `anthropic/claude-sonnet-4-5`). */
+    /** Explicit Pi model route (`provider/model`); overrides DSH session selection. */
     model?: string;
+    /** Map DSH provider ids to Pi provider ids when forwarding DSH session models. */
+    providerMap?: Readonly<Record<string, string>>;
+    /** Pi settings.json overrides managed by the plugin config. */
+    settings?: Readonly<Record<string, unknown>>;
     /** Stop an idle Pi child after this many milliseconds; 0 disables (default 5 minutes). */
     idleTimeoutMs?: number;
     /** Diagnostics sink; omit to keep quiet. */

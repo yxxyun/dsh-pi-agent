@@ -22,7 +22,11 @@
  *       config:
  *         # piPath: '/absolute/path/to/pi'  # optional override
  *         cwd: '/path/to/your/project'
- *         model: 'provider/model'           # e.g. anthropic/claude-sonnet-4-5
+ *         # model: 'openkodo/deepseek-v4.1-flash-1214' # explicit Pi override
+ *         # providerMap:                   # follow DSH model via in-house provider id
+ *         #   dsh-openkodo: openkodo
+ *         # settings:
+ *         #   shellPath: 'D:/scoop/apps/niubash/current/niu.exe'
  *         # idleTimeoutMs: 300000           # 0 disables idle shutdown
  *         # presetName: 'PI 模式'            # roster label
  *         # presetId: 'pi'                  # preset identity
@@ -42,8 +46,12 @@ export interface Config {
     piPath?: string;
     /** Working directory for Pi sessions. Defaults to process.cwd(). */
     cwd?: string;
-    /** Pi model route (`provider/model`, e.g. `anthropic/claude-sonnet-4-5`). */
+    /** Explicit Pi model route (`provider/model`); wins over DSH session selection. */
     model?: string;
+    /** DSH provider id -> Pi provider id map used when following DSH session models. */
+    providerMap?: Record<string, string>;
+    /** Overrides merged into Pi settings.json for plugin-managed Pi children. */
+    settings?: Record<string, unknown>;
     /** Stop an idle Pi child after this many milliseconds; 0 disables (default 5 minutes). */
     idleTimeoutMs?: number;
     /** Protocol diagnostics; written to `<os tmpdir>/dsh-pi-agent.log`. */

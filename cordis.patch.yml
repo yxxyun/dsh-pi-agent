@@ -23,6 +23,11 @@
       name: 'dsh-pi-agent'
       config:
         # Pi CLI is bundled with the plugin dependency; omit piPath unless overriding.
+        # model: 'openkodo/deepseek-v4.1-flash-1214'
+        # providerMap:
+        #   dsh-openkodo: openkodo
+        # settings:
+        #   shellPath: 'D:/scoop/apps/niubash/current/niu.exe'
         # idleTimeoutMs: 300000
         # presetId: 'pi'
         # presetName: 'PI 模式'

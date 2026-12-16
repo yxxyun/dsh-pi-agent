@@ -31,6 +31,10 @@ export interface PiAgentOptions {
     rpc: PiRpcClient;
     /** Working directory reported on the session header. */
     cwd: string;
+    /** Explicit Pi model route (`provider/model`); wins over DSH session selection. */
+    modelOverride?: string;
+    /** DSH provider id -> Pi provider id when forwarding DSH model selections. */
+    providerMap?: Readonly<Record<string, string>>;
     /** Stop an idle Pi child after this many milliseconds; 0 disables. */
     idleTimeoutMs?: number;
     /** Diagnostics sink for image resolution and protocol notices. */
@@ -84,6 +88,8 @@ export declare class PiAgent implements Agent {
     private readonly unwatch;
     private readonly unwatchExit;
     private readonly idleTimeoutMs;
+    private readonly modelOverride;
+    private readonly providerMap;
     private _status;
     private pendingIdle;
     private driver;

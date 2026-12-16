@@ -46,6 +46,10 @@ export interface PiRpcClientOptions {
     cwd: string;
     /** Initial model route (`provider/model`), e.g. `anthropic/claude-sonnet-4-5`. */
     model?: string;
+    /** Fail startup when the requested model cannot be applied (used for explicit plugin overrides). */
+    strictModel?: boolean;
+    /** Pi settings.json overrides applied through a generated agent-dir. */
+    settings?: Readonly<Record<string, unknown>>;
     /**
      * Stable Pi-native session id. Pi opens the existing session for this id in
      * the current directory, or creates one when absent, and owns its storage
@@ -82,6 +86,7 @@ export declare class PiRpcClient {
     private childNeedsTreeKill;
     private startFailures;
     private stopRequested;
+    private preferredModel;
     constructor(options: PiRpcClientOptions);
     get pid(): number | undefined;
     get status(): ProcessState;
