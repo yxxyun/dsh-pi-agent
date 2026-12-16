@@ -46,7 +46,7 @@ Upstream targeted **DSH 0.1.0-rc.7**. This tree is ported to **DSH 0.3.0-rc.2**
 
 - `package.json` ships `dsh.manifestVersion: 1` + `dsh.bundle.patch:
   ./cordis.patch.yml` and includes the patch in `files`, so
-  `dsh plugin add github:sozercaniekosmosa/dsh-pi-agent` installs the bundle
+  `dsh plugin add github:yxxyun/dsh-pi-agent` installs the bundle
   and adds **PI mode** to the picker without manual profile edits.
 - `cordis.patch.yml` inserts the mode-aware `pi-agent` row and documents the
   optional config keys; `piPath` is now only an optional override of the

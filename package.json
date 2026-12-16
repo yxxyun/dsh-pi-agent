@@ -38,14 +38,18 @@
     "dsh-bundle"
   ],
   "license": "MIT",
-  "author": "Micheleww (original author); sozercaniekosmosa (DSH 0.2.x/0.3.x port)",
+  "author": "yxxyun",
+  "contributors": [
+    "Micheleww (original author)",
+    "sozercaniekosmosa (DSH 0.2.x/0.3.x port)"
+  ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/sozercaniekosmosa/dsh-pi-agent.git"
+    "url": "git+https://github.com/yxxyun/dsh-pi-agent.git"
   },
-  "homepage": "https://github.com/sozercaniekosmosa/dsh-pi-agent#readme",
+  "homepage": "https://github.com/yxxyun/dsh-pi-agent#readme",
   "bugs": {
-    "url": "https://github.com/sozercaniekosmosa/dsh-pi-agent/issues"
+    "url": "https://github.com/yxxyun/dsh-pi-agent/issues"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=4.1.0",

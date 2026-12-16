@@ -1,6 +1,6 @@
 # dsh-pi-agent
 
-**English** | [中文](https://github.com/sozercaniekosmosa/dsh-pi-agent/blob/main/README.md)
+**English** | [中文](https://github.com/yxxyun/dsh-pi-agent/blob/main/README.md)
 
 Run the Pi coding agent as a DeepSeek Harness (DSH) Agent plugin: DSH owns sessions, presets, model selection, session logs, and the Web UI; the Pi child process owns model turns and tool execution.
 
@@ -27,7 +27,7 @@ By default the plugin is mode-aware: it registers a **PI 模式** (`pi`) entry i
 Add the local directory from DSH's Plugins manager, or install a git/npm package with the DSH CLI:
 
 ```bash
-dsh plugin --profile <name> add github:sozercaniekosmosa/dsh-pi-agent
+dsh plugin --profile <name> add github:yxxyun/dsh-pi-agent
 # Once published to npm:
 dsh plugin --profile <name> add dsh-pi-agent
 ```
@@ -37,7 +37,7 @@ The package ships a `dsh.bundle` manifest (`cordis.patch.yml`), a prebuilt `dist
 Pin a commit for a fixed snapshot:
 
 ```bash
-dsh plugin --profile <name> add github:sozercaniekosmosa/dsh-pi-agent#<sha>
+dsh plugin --profile <name> add github:yxxyun/dsh-pi-agent#<sha>
 ```
 
 If the profile's `cordis.patch.yml` already contains a manual `- insert:` block for `pi-agent`, remove it first to avoid mounting two Pi factories. If the dependency is missing and `piPath` is not set, startup asks you to run `npm install` or set `piPath` explicitly.
@@ -180,6 +180,6 @@ node harness.mjs    # end-to-end test
 
 ## Origin and license
 
-Original plugin by [@Micheleww](https://github.com/Micheleww) ([Micheleww/dsh-pi-agent](https://github.com/Micheleww/dsh-pi-agent), targeting DSH 0.1.0-rc.7). This repository is the DSH 0.3.x port; see [CHANGES.md](https://github.com/sozercaniekosmosa/dsh-pi-agent/blob/main/CHANGES.md) for details.
+Original plugin by [@Micheleww](https://github.com/Micheleww) ([Micheleww/dsh-pi-agent](https://github.com/Micheleww/dsh-pi-agent), targeting DSH 0.1.0-rc.7). This repository is an independently maintained DSH 0.3.x port; see [CHANGES.md](https://github.com/yxxyun/dsh-pi-agent/blob/main/CHANGES.md) for details.
 
-License: MIT.
+License: MIT; original copyright and permission notices are in [LICENSE](https://github.com/yxxyun/dsh-pi-agent/blob/main/LICENSE).

@@ -1,6 +1,6 @@
 # dsh-pi-agent
 
-**中文** | [English](https://github.com/sozercaniekosmosa/dsh-pi-agent/blob/main/README.en.md)
+**中文** | [English](https://github.com/yxxyun/dsh-pi-agent/blob/main/README.en.md)
 
 把 Pi coding agent 作为 DeepSeek Harness（DSH）的 Agent 插件接入：DSH 负责会话、预设、模型选择、会话日志和 Web UI，Pi 子进程负责模型对话与工具循环。
 
@@ -27,7 +27,7 @@
 在 DSH 的插件管理（Plugins）中添加本地目录，或使用 DSH CLI 安装 git/npm 包：
 
 ```bash
-dsh plugin --profile <name> add github:sozercaniekosmosa/dsh-pi-agent
+dsh plugin --profile <name> add github:yxxyun/dsh-pi-agent
 # 发布到 npm 后也可以：
 dsh plugin --profile <name> add dsh-pi-agent
 ```
@@ -37,7 +37,7 @@ dsh plugin --profile <name> add dsh-pi-agent
 需要固定快照时钉住提交：
 
 ```bash
-dsh plugin --profile <name> add github:sozercaniekosmosa/dsh-pi-agent#<sha>
+dsh plugin --profile <name> add github:yxxyun/dsh-pi-agent#<sha>
 ```
 
 如果 profile 的 `cordis.patch.yml` 已经手写了 `pi-agent` 的 `- insert:` 块，先删除它，避免挂载两个 Pi 工厂。依赖缺失且未设置 `piPath` 时，启动会提示先 `npm install` 或显式设置 `piPath`。
@@ -180,6 +180,6 @@ node harness.mjs    # 端到端测试
 
 ## 来源与许可证
 
-原插件由 [@Micheleww](https://github.com/Micheleww) 开发（[Micheleww/dsh-pi-agent](https://github.com/Micheleww/dsh-pi-agent)，面向 DSH 0.1.0-rc.7）；本仓库是适配 DSH 0.3.x 的移植版本，详细变更见 [CHANGES.md](https://github.com/sozercaniekosmosa/dsh-pi-agent/blob/main/CHANGES.md)。
+原插件由 [@Micheleww](https://github.com/Micheleww) 开发（[Micheleww/dsh-pi-agent](https://github.com/Micheleww/dsh-pi-agent)，面向 DSH 0.1.0-rc.7）；本仓库是独立维护的 DSH 0.3.x 适配版本，详细变更见 [CHANGES.md](https://github.com/yxxyun/dsh-pi-agent/blob/main/CHANGES.md)。
 
-许可证：MIT。
+许可证：MIT；原始版权与许可声明见 [LICENSE](https://github.com/yxxyun/dsh-pi-agent/blob/main/LICENSE)。
