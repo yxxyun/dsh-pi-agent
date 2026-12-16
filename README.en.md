@@ -72,6 +72,14 @@ resume:              Pi opens the same native session dsh-<id>
                      └─ Pi context + Pi Magic Context state preserved
 ```
 
+## Pi process lifecycle
+
+- Each DSH session routed to Pi starts one Pi child on demand; startup performs a `get_state` handshake (15s timeout), and a failed start cleans up the child and session data.
+- An idle child is stopped after `idleTimeoutMs` (default 5 minutes); the next prompt or model selection lazily restarts it with the same stable `--session-id`, preserving the Pi session context. Set `0` to disable idle shutdown.
+- Shutdown is graceful: close stdin (wait 700ms) → SIGTERM / Windows `taskkill /T /F` (wait 1s) → SIGKILL (wait 500ms); `AgentHandle.dispose()` awaits the stop sequence.
+- An unexpected child exit rejects pending RPCs, marks the active turn as an error, and releases turn-settlement waiters; the next command automatically restarts the child with the same stable `--session-id`.
+- Failed starts back off exponentially (capped at 8s) with at most 5 attempts per 60s; a `process.once('exit')` hook best-effort terminates leftover Pi children on abrupt host exit.
+
 ## Subagents on Pi
 
 Separate config from the main loop: the provider plugin is its own profile row, and the two engines are independently switchable — `pi` main loop with native subagents, native main loop with `pi` subagents, or both on `pi`.
@@ -197,7 +205,7 @@ also falls back to the bundled CLI (`src/spawn-pi.ts`).
 
 ### Diagnostics
 
-With `debug: true` every RPC command/event and the factory lifecycle are appended to `<os tmpdir>/dsh-pi-agent.log`
+With `debug: true` every RPC command/event, child start/stop/exit, and the factory lifecycle are appended to `<os tmpdir>/dsh-pi-agent.log`
 (`%TEMP%\dsh-pi-agent.log` on Windows) and mirrored to stderr.
 
 Related: the [pi ecosystem](https://github.com/earendil-works/pi) also has [pi-gui](https://github.com/minghinmatthewlam/pi-gui), [pi-hosts](https://github.com/hunvreus/pi-hosts), [pi-zentui](https://www.npmjs.com/package/pi-zentui); DSH natively bridges [Claude Code](https://www.npmjs.com/package/@deepseek-ai/dsh-subagent-claude-code) and [Codex](https://www.npmjs.com/package/@deepseek-ai/dsh-subagent-codex) as subagent engines — dsh-pi-agent adds **pi** as an engine and loop option the same way.
@@ -239,6 +247,7 @@ Mount in the profile patch layer (`cordis.patch.yml`):
 | `piPath` | `string` | bundled Pi CLI | Override the Pi executable; defaults to the plugin dependency's bundled CLI, and `'pi'` also falls back to the bundled CLI |
 | `cwd` | `string` | `process.cwd()` | Fallback working directory for Pi sessions (a session's own workspace `cwd` wins) |
 | `model` | `string` | — | Pi model route (`provider/model`); a session's own model selection wins |
+| `idleTimeoutMs` | `number` | `300000` | Stop the Pi child after this much idle time with no active turn (ms); `0` disables |
 | `debug` | `boolean` | `false` | Append protocol diagnostics to `<os tmpdir>/dsh-pi-agent.log` |
 | `modeAware` | `boolean` | `true` | Route only the `pi` preset to Pi; `false` = Pi for every session |
 | `presetId` | `string` | `'pi'` | Preset id added to the agent-preset roster |
@@ -250,7 +259,7 @@ Mount in the profile patch layer (`cordis.patch.yml`):
 
 ## Debugging
 
-Set `debug: true`: every RPC command, event, child-process exit, and factory lifecycle step is appended to `<os tmpdir>/dsh-pi-agent.log`. Pi's own stderr is forwarded into the same log.
+Set `debug: true`: every RPC command, event, child-process start/stop/exit, and factory lifecycle step is appended to `<os tmpdir>/dsh-pi-agent.log`. Pi's own stderr is forwarded into the same log.
 
 ## License
 

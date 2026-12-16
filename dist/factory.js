@@ -166,26 +166,34 @@ export class PiAgentFactory {
             sessionId: piSessionId,
             logger: this.options.logger,
         });
-        if (hasConversationHistory(session)) {
-            try {
-                const state = await rpc.getState().catch((error) => {
-                    throw new Error(`cannot verify Pi session "${piSessionId}" for DSH session "${String(id)}": `
-                        + (error instanceof Error ? error.message : String(error)));
-                });
-                const messageCount = typeof state?.messageCount === 'number' ? state.messageCount : undefined;
-                if (messageCount === undefined) {
-                    throw new Error(`cannot verify Pi session "${piSessionId}" for DSH session "${String(id)}": `
-                        + 'get_state failed');
-                }
-                if (messageCount === 0) {
-                    throw new Error(`Pi session "${piSessionId}" is empty but DSH session "${String(id)}" has history; `
-                        + 'refusing to attach an empty Pi context');
-                }
+        const history = hasConversationHistory(session);
+        const cleanupFailedStart = async () => {
+            await rpc.stop().catch(() => undefined);
+            await data.close().catch(() => undefined);
+        };
+        let initialState;
+        try {
+            initialState = await rpc.start();
+        }
+        catch (error) {
+            await cleanupFailedStart();
+            const reason = error instanceof Error ? error.message : String(error);
+            if (history) {
+                throw new Error(`cannot verify Pi session "${piSessionId}" for DSH session "${String(id)}": ${reason}`);
             }
-            catch (error) {
-                rpc.close();
-                await data.close().catch(() => undefined);
-                throw error;
+            throw new Error(`cannot start Pi session "${piSessionId}" for DSH session "${String(id)}": ${reason}`);
+        }
+        if (history) {
+            const messageCount = typeof initialState?.messageCount === 'number' ? initialState.messageCount : undefined;
+            if (messageCount === undefined) {
+                await cleanupFailedStart();
+                throw new Error(`cannot verify Pi session "${piSessionId}" for DSH session "${String(id)}": `
+                    + 'get_state failed');
+            }
+            if (messageCount === 0) {
+                await cleanupFailedStart();
+                throw new Error(`Pi session "${piSessionId}" is empty but DSH session "${String(id)}" has history; `
+                    + 'refusing to attach an empty Pi context');
             }
         }
         const agent = new PiAgent({
@@ -200,6 +208,7 @@ export class PiAgentFactory {
             },
             rpc,
             cwd,
+            idleTimeoutMs: this.options.idleTimeoutMs,
         });
         // Creation-window composition (the AgentFactory contract): flush seed data,
         // announce the Session so setup may append, await the caller's setup on the
@@ -214,7 +223,7 @@ export class PiAgentFactory {
         const dispose = () => (disposing ??= (async () => {
             try {
                 agent.dispose();
-                rpc.close();
+                await rpc.stop().catch(() => undefined);
                 await data.close().catch(() => undefined);
             }
             finally {

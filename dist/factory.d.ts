@@ -20,6 +20,8 @@ export interface PiFactoryOptions {
     cwd: string;
     /** Pi model route (`provider/model`, e.g. `anthropic/claude-sonnet-4-5`). */
     model?: string;
+    /** Stop an idle Pi child after this many milliseconds; 0 disables (default 5 minutes). */
+    idleTimeoutMs?: number;
     /** Diagnostics sink; omit to keep quiet. */
     logger?: (line: string) => void;
     /** Lifecycle trace sink (apply/createAgent/resume); omit to keep quiet. */

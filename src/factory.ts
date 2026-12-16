@@ -55,6 +55,8 @@ export interface PiFactoryOptions {
   cwd: string
   /** Pi model route (`provider/model`, e.g. `anthropic/claude-sonnet-4-5`). */
   model?: string
+  /** Stop an idle Pi child after this many milliseconds; 0 disables (default 5 minutes). */
+  idleTimeoutMs?: number
   /** Diagnostics sink; omit to keep quiet. */
   logger?: (line: string) => void
   /** Lifecycle trace sink (apply/createAgent/resume); omit to keep quiet. */
@@ -225,31 +227,41 @@ export class PiAgentFactory implements AgentFactory {
       sessionId: piSessionId,
       logger: this.options.logger,
     })
-    if (hasConversationHistory(session)) {
-      try {
-        const state = await rpc.getState().catch((error: unknown) => {
-          throw new Error(
-            `cannot verify Pi session "${piSessionId}" for DSH session "${String(id)}": `
-            + (error instanceof Error ? error.message : String(error)),
-          )
-        })
-        const messageCount = typeof state?.messageCount === 'number' ? state.messageCount : undefined
-        if (messageCount === undefined) {
-          throw new Error(
-            `cannot verify Pi session "${piSessionId}" for DSH session "${String(id)}": `
-            + 'get_state failed',
-          )
-        }
-        if (messageCount === 0) {
-          throw new Error(
-            `Pi session "${piSessionId}" is empty but DSH session "${String(id)}" has history; `
-            + 'refusing to attach an empty Pi context',
-          )
-        }
-      } catch (error: unknown) {
-        rpc.close()
-        await data.close().catch(() => undefined)
-        throw error
+    const history = hasConversationHistory(session)
+    const cleanupFailedStart = async (): Promise<void> => {
+      await rpc.stop().catch(() => undefined)
+      await data.close().catch(() => undefined)
+    }
+    let initialState: Awaited<ReturnType<PiRpcClient['start']>>
+    try {
+      initialState = await rpc.start()
+    } catch (error: unknown) {
+      await cleanupFailedStart()
+      const reason = error instanceof Error ? error.message : String(error)
+      if (history) {
+        throw new Error(
+          `cannot verify Pi session "${piSessionId}" for DSH session "${String(id)}": ${reason}`,
+        )
+      }
+      throw new Error(
+        `cannot start Pi session "${piSessionId}" for DSH session "${String(id)}": ${reason}`,
+      )
+    }
+    if (history) {
+      const messageCount = typeof initialState?.messageCount === 'number' ? initialState.messageCount : undefined
+      if (messageCount === undefined) {
+        await cleanupFailedStart()
+        throw new Error(
+          `cannot verify Pi session "${piSessionId}" for DSH session "${String(id)}": `
+          + 'get_state failed',
+        )
+      }
+      if (messageCount === 0) {
+        await cleanupFailedStart()
+        throw new Error(
+          `Pi session "${piSessionId}" is empty but DSH session "${String(id)}" has history; `
+          + 'refusing to attach an empty Pi context',
+        )
       }
     }
     const agent = new PiAgent({
@@ -264,6 +276,7 @@ export class PiAgentFactory implements AgentFactory {
       },
       rpc,
       cwd,
+      idleTimeoutMs: this.options.idleTimeoutMs,
     })
 
     // Creation-window composition (the AgentFactory contract): flush seed data,
@@ -279,7 +292,7 @@ export class PiAgentFactory implements AgentFactory {
     const dispose = (): Promise<void> => (disposing ??= (async () => {
       try {
         agent.dispose()
-        rpc.close()
+        await rpc.stop().catch(() => undefined)
         await data.close().catch(() => undefined)
       } finally {
         try {

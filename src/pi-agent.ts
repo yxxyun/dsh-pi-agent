@@ -53,7 +53,10 @@ import type {
   SessionSeq,
   TurnEndReason,
 } from '@deepseek-ai/dsh-session'
-import { PiRpcClient, type PiEvent, type PiImageContent } from './rpc-client.ts'
+import { PiRpcClient, type PiEvent, type PiImageContent, type PiProcessExitInfo } from './rpc-client.ts'
+
+/** Default idle window before an unused Pi child is stopped (5 minutes). */
+export const DEFAULT_IDLE_TIMEOUT_MS = 5 * 60 * 1000
 
 export interface PiAgentOptions {
   /** Base context whose dependency API the agent's own scope inherits. */
@@ -63,6 +66,8 @@ export interface PiAgentOptions {
   rpc: PiRpcClient
   /** Working directory reported on the session header. */
   cwd: string
+  /** Stop an idle Pi child after this many milliseconds; 0 disables. */
+  idleTimeoutMs?: number
   /** Diagnostics sink for image resolution and protocol notices. */
   logger?: (line: string) => void
 }
@@ -377,10 +382,15 @@ export class PiAgent implements Agent {
   private readonly dispatch: AgentEventDispatch
   private readonly disposeScope: () => Promise<void> | void
   private readonly unwatch: () => void
+  private readonly unwatchExit: () => void
+  private readonly idleTimeoutMs: number
 
   private _status: AgentStatus = 'idle'
   private pendingIdle: (() => void)[] = []
   private driver: Promise<void> | null = null
+  private idleTimer: NodeJS.Timeout | undefined
+  private idleStopping = false
+  private disposed = false
   private promptInFlight = false
   private turn = 0
   private step = 0
@@ -388,6 +398,7 @@ export class PiAgent implements Agent {
   private firstAssistant = true
   private aborted = false
   private settleResolvers: (() => void)[] = []
+  private turnFailure: Error | null = null
   private readonly toolCallSeqs = new Map<string, SessionSeq>()
   private currentProvider = ''
   private currentModel = ''
@@ -401,6 +412,8 @@ export class PiAgent implements Agent {
     this.rpc = options.rpc
     this.cwd = options.cwd
     this.logger = options.logger
+    const idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS
+    this.idleTimeoutMs = Number.isFinite(idleTimeoutMs) && idleTimeoutMs > 0 ? idleTimeoutMs : 0
     this.id = options.session.id
     this.options = options.agentOptions
     this.session = options.session
@@ -418,12 +431,18 @@ export class PiAgent implements Agent {
       current: () => this.selection,
       select: (selection: Readonly<ModelSelection>) => {
         this.selection = { ...selection }
+        if (this.driver === null) this.clearIdleTimer()
         void this.rpc
           .setModel(selection.provider, selection.model)
           .catch(() => undefined)
+          .finally(() => {
+            if (!this.disposed && this.driver === null) this.armIdleTimer()
+          })
       },
     }
     this.unwatch = this.rpc.onEvent((event) => this.onPiEvent(event))
+    this.unwatchExit = this.rpc.onExit((info) => this.onPiExit(info))
+    this.armIdleTimer()
   }
 
   get status(): AgentStatus {
@@ -498,13 +517,40 @@ export class PiAgent implements Agent {
 
   private drive(): void {
     if (this.driver !== null) return
+    this.clearIdleTimer()
     this.driver = this.runDriver().finally(() => {
       this.driver = null
       this.setStatus('idle')
       const waiters = this.pendingIdle.splice(0)
       for (const resolve of waiters) resolve()
+      this.armIdleTimer()
     })
     void this.driver
+  }
+
+  private clearIdleTimer(): void {
+    if (this.idleTimer === undefined) return
+    clearTimeout(this.idleTimer)
+    this.idleTimer = undefined
+  }
+
+  private armIdleTimer(): void {
+    this.clearIdleTimer()
+    if (this.disposed || this.idleTimeoutMs <= 0 || this.driver !== null || this._status !== 'idle') return
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = undefined
+      if (this.disposed || this.driver !== null || this._status !== 'idle') return
+      this.logger?.(`[pi] idle for ${this.idleTimeoutMs}ms; stopping Pi child`)
+      this.idleStopping = true
+      void this.rpc.stop()
+        .catch((error: unknown) => {
+          this.logger?.(`[pi] idle stop failed: ${String(error)}`)
+        })
+        .finally(() => {
+          this.idleStopping = false
+        })
+    }, this.idleTimeoutMs)
+    this.idleTimer.unref?.()
   }
 
   private async runDriver(): Promise<void> {
@@ -521,6 +567,7 @@ export class PiAgent implements Agent {
     this.step = 0
     this.firstAssistant = true
     this.aborted = false
+    this.turnFailure = null
     const turn = this.turn
     let endReason: TurnEndReason = { kind: 'completed' }
     try {
@@ -556,6 +603,7 @@ export class PiAgent implements Agent {
       try {
         await this.rpc.prompt(promptText, images)
         await settled.promise
+        if (this.turnFailure !== null) throw this.turnFailure
       } finally {
         this.promptInFlight = false
         settled.cancel()
@@ -587,6 +635,25 @@ export class PiAgent implements Agent {
         if (index >= 0) this.settleResolvers.splice(index, 1)
       },
     }
+  }
+
+  private onPiExit(info: PiProcessExitInfo): void {
+    const failure = new Error(
+      info.expected
+        ? `Pi process stopped (code=${String(info.code)} signal=${String(info.signal)})`
+        : `Pi process exited unexpectedly (code=${String(info.code)} signal=${String(info.signal)})`,
+    )
+    this.logger?.(`[pi] ${failure.message}`)
+    if (info.expected && this.idleStopping) return
+    if (!this.promptInFlight && this.settleResolvers.length === 0) {
+      return
+    }
+    this.turnFailure = failure
+    this.promptInFlight = false
+    this.attempt?.abandon()
+    this.attempt = null
+    const resolvers = this.settleResolvers.splice(0)
+    for (const resolve of resolvers) resolve()
   }
 
   private openStep(): void {
@@ -767,9 +834,15 @@ export class PiAgent implements Agent {
 
   /** Tear down: stop Pi and unwind the scoped context. */
   dispose(): void {
+    this.disposed = true
+    this.clearIdleTimer()
     this.unwatch()
+    this.unwatchExit()
     this.attempt?.abandon()
     this.attempt = null
+    this.turnFailure = new Error('Pi agent disposed')
+    const resolvers = this.settleResolvers.splice(0)
+    for (const resolve of resolvers) resolve()
     this.rpc.close()
     void this.disposeScope()
   }

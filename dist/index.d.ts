@@ -23,6 +23,7 @@
  *         # piPath: '/absolute/path/to/pi'  # optional override
  *         cwd: '/path/to/your/project'
  *         model: 'provider/model'           # e.g. anthropic/claude-sonnet-4-5
+ *         # idleTimeoutMs: 300000           # 0 disables idle shutdown
  *         # presetName: 'PI 模式'            # roster label
  *         # presetId: 'pi'                  # preset identity
  *         # registerPreset: true            # add the mode to the picker
@@ -43,6 +44,8 @@ export interface Config {
     cwd?: string;
     /** Pi model route (`provider/model`, e.g. `anthropic/claude-sonnet-4-5`). */
     model?: string;
+    /** Stop an idle Pi child after this many milliseconds; 0 disables (default 5 minutes). */
+    idleTimeoutMs?: number;
     /** Protocol diagnostics; written to `<os tmpdir>/dsh-pi-agent.log`. */
     debug?: boolean;
     /** Route only the `pi` preset to Pi and keep the native loop for all other modes. Default true. */

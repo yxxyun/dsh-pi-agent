@@ -1,5 +1,5 @@
 /**
- * PiRpcClient — thin lifecycle adapter around the official `RpcClient` from
+ * PiRpcClient — lifecycle adapter around the official `RpcClient` from
  * `@earendil-works/pi-coding-agent`.
  *
  * The official client owns the RPC protocol state machine: command/response
@@ -7,9 +7,10 @@
  * dispatch. Its own `start()` hardcodes `spawn("node", [cliPath, ...])`, which
  * cannot run the plugin's bundled CLI under DSH Electron (`process.execPath` +
  * `ELECTRON_RUN_AS_NODE`) or honour a `.cmd`/exe `piPath` override on Windows.
- * This adapter therefore keeps only process startup/teardown (via
- * `piSpawnSpec`) and JSONL stdout wiring; every command and event goes through
- * the official `RpcClient`.
+ * This adapter therefore owns process lifecycle (lazy start, startup handshake,
+ * graceful stop with timeout escalation, crash notification, restart budget,
+ * and host-exit cleanup) and JSONL stdout wiring; every command and event goes
+ * through the official `RpcClient`.
  */
 import { type RpcSessionState } from '@earendil-works/pi-coding-agent';
 /** Minimal structural types mirroring Pi's RPC events (kept local for loose event handling). */
@@ -56,19 +57,56 @@ export interface PiRpcClientOptions {
     /** Log sink for protocol diagnostics. */
     logger?: (line: string) => void;
 }
+export interface PiProcessExitInfo {
+    code: number | null;
+    signal: NodeJS.Signals | null;
+    /** True when the exit came from this client's own stop()/close(). */
+    expected: boolean;
+}
+type ProcessState = 'stopped' | 'starting' | 'ready' | 'stopping';
 export declare class PiRpcClient {
     readonly cwd: string;
-    private readonly proc;
+    private readonly options;
     private readonly client;
     private readonly internals;
     private readonly events;
     private readonly logger?;
+    private readonly finishedChildren;
+    private readonly expectedExits;
+    private proc;
     private buffer;
-    private closed;
+    private state;
+    private startPromise;
+    private stopPromise;
+    private currentState;
+    private childNeedsTreeKill;
+    private startFailures;
+    private stopRequested;
     constructor(options: PiRpcClientOptions);
+    get pid(): number | undefined;
+    get status(): ProcessState;
+    get running(): boolean;
+    /**
+     * Spawn the Pi child (if needed), wait for its first `get_state` response,
+     * and apply the configured model route. Concurrent calls share one attempt.
+     */
+    start(): Promise<RpcSessionState>;
+    /** Ensure a process is running and ready before issuing a command. */
+    ensureStarted(): Promise<void>;
+    private waitRestartBudget;
+    private doStart;
+    private recordStartFailure;
+    private finishChild;
     private onData;
     private flushBuffer;
     private handleLine;
+    private waitForChildExit;
+    /**
+     * Stop the child: close stdin to request Pi's orderly shutdown, then wait,
+     * then SIGTERM (or Windows tree kill for cmd.exe wrappers), then SIGKILL.
+     */
+    stop(): Promise<void>;
+    private gracefulStop;
     /**
      * Send one prompt, optionally with images. Resolves once Pi accepted the
      * prompt; run completion is signalled by the `agent_settled` event.
@@ -80,15 +118,12 @@ export declare class PiRpcClient {
     setModel(provider: string, modelId: string): Promise<void>;
     /** Read current session state (used to verify resumed sessions). */
     getState(): Promise<RpcSessionState>;
-    /** Abort the active run. */
+    /** Abort the active run. Never spawns a process just to abort. */
     abort(): Promise<void>;
     /** Subscribe to agent events. Returns an unsubscribe function. */
     onEvent(listener: (event: PiEvent) => void): () => void;
-    /** Resolves when the child process exits. */
-    onExit(listener: (info: {
-        code: number | null;
-        signal: NodeJS.Signals | null;
-    }) => void): () => void;
-    get running(): boolean;
+    /** Resolves when the child process exits (expected or unexpected). */
+    onExit(listener: (info: PiProcessExitInfo) => void): () => void;
     close(): void;
 }
+export {};

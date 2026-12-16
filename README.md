@@ -67,6 +67,14 @@ resume：             Pi 打开同一个原生会话 dsh-<id>
                     └─ Pi 上下文 + Pi Magic Context 状态保留
 ```
 
+## Pi 进程生命周期
+
+- 每个路由到 Pi 的 DSH 会话按需启动一个 Pi 子进程；启动时用 `get_state` 握手（15s 超时），失败会清理子进程和会话数据。
+- 空闲达到 `idleTimeoutMs`（默认 5 分钟）后停止该 Pi 子进程；下一轮消息或模型选择再用同一个稳定 `--session-id` 懒启动，Pi 会话上下文保留。设为 `0` 可禁用空闲停止。
+- 关闭时依次关闭 stdin（等待 700ms）→ SIGTERM / Windows `taskkill /T /F`（等待 1s）→ SIGKILL（等待 500ms）；`AgentHandle.dispose()` 会等待停止流程完成。
+- 子进程异常退出会拒绝 pending RPC、把当前 turn 标记为错误并释放等待中的结算；下一轮命令会自动用同一个稳定 `--session-id` 重启。
+- 启动失败采用指数退避（上限 8s），60s 内最多尝试 5 次；进程退出钩子会对残留的 Pi 子进程做 best-effort 清理。
+
 ## Subagent 也走 Pi
 
 与主 loop 分离配置：provider 插件是独立的 profile 行，两个引擎可独立开关——主 loop 用 pi + 子代理用原生、主 loop 用原生 + 子代理用 pi、或两者都用 pi，任意组合。
@@ -187,9 +195,9 @@ dsh plugin --profile <name> add "file:/absolute/path/dsh-pi-agent-0.3.0.tgz"
 
 ### 诊断
 
-设置 `debug: true` 时，每条 RPC 命令/事件和工厂生命周期都会追加到
-`<os tmpdir>/dsh-pi-agent.log`（Windows 上是 `%TEMP%\dsh-pi-agent.log`），并同时
-镜像到 stderr。
+设置 `debug: true` 时，每条 RPC 命令/事件、子进程启动/停止/退出和工厂生命周期都会
+追加到 `<os tmpdir>/dsh-pi-agent.log`（Windows 上是 `%TEMP%\dsh-pi-agent.log`），
+并同时镜像到 stderr。
 
 相关：[pi 生态](https://github.com/earendil-works/pi) 还有 [pi-gui](https://github.com/minghinmatthewlam/pi-gui)、[pi-hosts](https://github.com/hunvreus/pi-hosts)、[pi-zentui](https://www.npmjs.com/package/pi-zentui)；DSH 原生桥接 [Claude Code](https://www.npmjs.com/package/@deepseek-ai/dsh-subagent-claude-code) 和 [Codex](https://www.npmjs.com/package/@deepseek-ai/dsh-subagent-codex) 作为子代理引擎——dsh-pi-agent 以同样方式把 **pi** 加为引擎和 loop 选项。
 
@@ -229,6 +237,7 @@ dsh plugin --profile <name> add "file:/absolute/path/dsh-pi-agent-0.3.0.tgz"
 | `piPath` | `string` | 内置 Pi CLI | 覆盖 Pi 可执行文件；默认使用插件依赖的 bundled CLI，`'pi'` 也回退到内置 CLI |
 | `cwd` | `string` | `process.cwd()` | Pi 会话的回退工作目录（会话自身工作空间的 `cwd` 优先） |
 | `model` | `string` | — | Pi 模型路由（`provider/model`）；会话自身的模型选择优先 |
+| `idleTimeoutMs` | `number` | `300000` | 无进行中的 turn 时，空闲多久后停止 Pi 子进程（毫秒）；`0` 禁用 |
 | `debug` | `boolean` | `false` | 将协议诊断追加到 `<os tmpdir>/dsh-pi-agent.log` |
 | `modeAware` | `boolean` | `true` | 只把 `pi` 预设路由到 Pi；`false` = 每个会话都用 Pi |
 | `presetId` | `string` | `'pi'` | 加入 agent 预设名册的预设 id |
@@ -240,7 +249,7 @@ dsh plugin --profile <name> add "file:/absolute/path/dsh-pi-agent-0.3.0.tgz"
 
 ## 调试
 
-设置 `debug: true`：每条 RPC 命令、事件、子进程退出和工厂生命周期步骤都会追加到 `<os tmpdir>/dsh-pi-agent.log`。Pi 自身的 stderr 也转发到同一日志。
+设置 `debug: true`：每条 RPC 命令、事件、子进程启动/停止/退出和工厂生命周期步骤都会追加到 `<os tmpdir>/dsh-pi-agent.log`。Pi 自身的 stderr 也转发到同一日志。
 
 ## 许可证
 

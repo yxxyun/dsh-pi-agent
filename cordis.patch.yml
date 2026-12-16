@@ -23,6 +23,7 @@
       name: 'dsh-pi-agent'
       config:
         # Pi CLI is bundled with the plugin dependency; omit piPath unless overriding.
+        # idleTimeoutMs: 300000
         # presetId: 'pi'
         # presetName: 'PI 模式'
         # presetOrder: 5

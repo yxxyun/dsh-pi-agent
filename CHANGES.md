@@ -92,10 +92,31 @@ Upstream targeted **DSH 0.1.0-rc.7**. This tree is ported to **DSH 0.3.0-rc.2**
 - `src/rpc-client.ts` now delegates the RPC protocol to the exported
   `RpcClient` from `@earendil-works/pi-coding-agent` (command/response
   correlation, request ids, 30s response timeouts, typed command methods, and
-  event dispatch). The adapter keeps only child-process startup/teardown and
-  JSONL stdout wiring, preserving the bundled CLI/Electron and Windows
-  `piPath` launch path that the official `start()` hardcodes as `spawn("node")`
-  and cannot provide.
+  event dispatch). The adapter keeps only process lifecycle and JSONL stdout
+  wiring, preserving the bundled CLI/Electron and Windows `piPath` launch path
+  that the official `start()` hardcodes as `spawn("node")` and cannot provide.
+
+### Pi process lifecycle (0.3.0)
+
+- `src/rpc-client.ts` lazily starts one Pi child per agent and performs a
+  `get_state` startup handshake (15s timeout); a failed start stops the child
+  and closes the DSH session data before surfacing the error.
+- Shutdown is graceful: close stdin and wait 700ms, then SIGTERM (or
+  `taskkill /PID <pid> /T /F` for Windows `cmd.exe` wrappers) and wait 1s, then
+  SIGKILL and wait 500ms. `AgentHandle.dispose()` awaits `rpc.stop()`.
+- Unexpected child exits reject pending RPCs, fail the active turn with an
+  error, and mark the client stopped. The next command restarts the child with
+  the same stable `--session-id`; repeated failed starts back off exponentially
+  (capped at 8s, at most 5 failures per 60s).
+- A module-level active-child registry plus `process.once('exit')` hook
+  best-effort terminates leftover Pi children on abrupt host exit.
+- `idleTimeoutMs` (default 5 minutes; `0` disables) stops an idle Pi child when
+  no turn is active, and the next command lazily restarts it with the same
+  stable `--session-id`; idle-stop exits are ignored so a prompt arriving
+  during shutdown still starts a fresh child instead of failing the turn.
+- `src/pi-agent.ts` subscribes to `rpc.onExit`, abandons the in-flight stream
+  attempt, and releases turn-settlement waiters so a crash cannot leave a turn
+  hanging.
 
 ### Multi-turn settle race fix (0.3.0)
 

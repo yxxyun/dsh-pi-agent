@@ -20,6 +20,8 @@ import { createScope } from '@deepseek-ai/dsh-scope';
 import { agentEvents, } from '@deepseek-ai/dsh-agent';
 import { AssistantStreamAccumulator, LlmAttemptId, ToolCallId, createAssistantMessage, createToolResultMessage, } from '@deepseek-ai/dsh-llm';
 import { PiRpcClient } from "./rpc-client.js";
+/** Default idle window before an unused Pi child is stopped (5 minutes). */
+export const DEFAULT_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 /**
  * Driver-owned inbox for the Pi loop.
  *
@@ -296,9 +298,14 @@ export class PiAgent {
     dispatch;
     disposeScope;
     unwatch;
+    unwatchExit;
+    idleTimeoutMs;
     _status = 'idle';
     pendingIdle = [];
     driver = null;
+    idleTimer;
+    idleStopping = false;
+    disposed = false;
     promptInFlight = false;
     turn = 0;
     step = 0;
@@ -306,6 +313,7 @@ export class PiAgent {
     firstAssistant = true;
     aborted = false;
     settleResolvers = [];
+    turnFailure = null;
     toolCallSeqs = new Map();
     currentProvider = '';
     currentModel = '';
@@ -318,6 +326,8 @@ export class PiAgent {
         this.rpc = options.rpc;
         this.cwd = options.cwd;
         this.logger = options.logger;
+        const idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
+        this.idleTimeoutMs = Number.isFinite(idleTimeoutMs) && idleTimeoutMs > 0 ? idleTimeoutMs : 0;
         this.id = options.session.id;
         this.options = options.agentOptions;
         this.session = options.session;
@@ -335,12 +345,20 @@ export class PiAgent {
             current: () => this.selection,
             select: (selection) => {
                 this.selection = { ...selection };
+                if (this.driver === null)
+                    this.clearIdleTimer();
                 void this.rpc
                     .setModel(selection.provider, selection.model)
-                    .catch(() => undefined);
+                    .catch(() => undefined)
+                    .finally(() => {
+                    if (!this.disposed && this.driver === null)
+                        this.armIdleTimer();
+                });
             },
         };
         this.unwatch = this.rpc.onEvent((event) => this.onPiEvent(event));
+        this.unwatchExit = this.rpc.onExit((info) => this.onPiExit(info));
+        this.armIdleTimer();
     }
     get status() {
         return this._status;
@@ -407,14 +425,42 @@ export class PiAgent {
     drive() {
         if (this.driver !== null)
             return;
+        this.clearIdleTimer();
         this.driver = this.runDriver().finally(() => {
             this.driver = null;
             this.setStatus('idle');
             const waiters = this.pendingIdle.splice(0);
             for (const resolve of waiters)
                 resolve();
+            this.armIdleTimer();
         });
         void this.driver;
+    }
+    clearIdleTimer() {
+        if (this.idleTimer === undefined)
+            return;
+        clearTimeout(this.idleTimer);
+        this.idleTimer = undefined;
+    }
+    armIdleTimer() {
+        this.clearIdleTimer();
+        if (this.disposed || this.idleTimeoutMs <= 0 || this.driver !== null || this._status !== 'idle')
+            return;
+        this.idleTimer = setTimeout(() => {
+            this.idleTimer = undefined;
+            if (this.disposed || this.driver !== null || this._status !== 'idle')
+                return;
+            this.logger?.(`[pi] idle for ${this.idleTimeoutMs}ms; stopping Pi child`);
+            this.idleStopping = true;
+            void this.rpc.stop()
+                .catch((error) => {
+                this.logger?.(`[pi] idle stop failed: ${String(error)}`);
+            })
+                .finally(() => {
+                this.idleStopping = false;
+            });
+        }, this.idleTimeoutMs);
+        this.idleTimer.unref?.();
     }
     async runDriver() {
         while (!this.aborted) {
@@ -430,6 +476,7 @@ export class PiAgent {
         this.step = 0;
         this.firstAssistant = true;
         this.aborted = false;
+        this.turnFailure = null;
         const turn = this.turn;
         let endReason = { kind: 'completed' };
         try {
@@ -464,6 +511,8 @@ export class PiAgent {
             try {
                 await this.rpc.prompt(promptText, images);
                 await settled.promise;
+                if (this.turnFailure !== null)
+                    throw this.turnFailure;
             }
             finally {
                 this.promptInFlight = false;
@@ -499,6 +548,24 @@ export class PiAgent {
                     this.settleResolvers.splice(index, 1);
             },
         };
+    }
+    onPiExit(info) {
+        const failure = new Error(info.expected
+            ? `Pi process stopped (code=${String(info.code)} signal=${String(info.signal)})`
+            : `Pi process exited unexpectedly (code=${String(info.code)} signal=${String(info.signal)})`);
+        this.logger?.(`[pi] ${failure.message}`);
+        if (info.expected && this.idleStopping)
+            return;
+        if (!this.promptInFlight && this.settleResolvers.length === 0) {
+            return;
+        }
+        this.turnFailure = failure;
+        this.promptInFlight = false;
+        this.attempt?.abandon();
+        this.attempt = null;
+        const resolvers = this.settleResolvers.splice(0);
+        for (const resolve of resolvers)
+            resolve();
     }
     openStep() {
         if (this.stepOpen)
@@ -654,9 +721,16 @@ export class PiAgent {
     }
     /** Tear down: stop Pi and unwind the scoped context. */
     dispose() {
+        this.disposed = true;
+        this.clearIdleTimer();
         this.unwatch();
+        this.unwatchExit();
         this.attempt?.abandon();
         this.attempt = null;
+        this.turnFailure = new Error('Pi agent disposed');
+        const resolvers = this.settleResolvers.splice(0);
+        for (const resolve of resolvers)
+            resolve();
         this.rpc.close();
         void this.disposeScope();
     }

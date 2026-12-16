@@ -23,6 +23,7 @@
  *         # piPath: '/absolute/path/to/pi'  # optional override
  *         cwd: '/path/to/your/project'
  *         model: 'provider/model'           # e.g. anthropic/claude-sonnet-4-5
+ *         # idleTimeoutMs: 300000           # 0 disables idle shutdown
  *         # presetName: 'PI 模式'            # roster label
  *         # presetId: 'pi'                  # preset identity
  *         # registerPreset: true            # add the mode to the picker
@@ -43,6 +44,7 @@ export const Config = z.object({
     piPath: z.string(),
     cwd: z.string(),
     model: z.string(),
+    idleTimeoutMs: z.number(),
     debug: z.boolean(),
     modeAware: z.boolean(),
     presetId: z.string(),
@@ -70,7 +72,14 @@ export function apply(ctx, config) {
         const logger = (line) => {
             trace(`[pi] ${line}`);
         };
-        const factory = new PiAgentFactory({ piPath: config.piPath, cwd, model: config.model, logger, trace }, ctx);
+        const factory = new PiAgentFactory({
+            piPath: config.piPath,
+            cwd,
+            model: config.model,
+            idleTimeoutMs: config.idleTimeoutMs,
+            logger,
+            trace,
+        }, ctx);
         // Legacy form: one factory for every session. Kept for deployments that
         // disable the native agent-loop row and genuinely want Pi everywhere.
         if (config.modeAware === false) {

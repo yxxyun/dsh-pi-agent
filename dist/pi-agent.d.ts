@@ -21,6 +21,8 @@ import { type Agent, type AgentEventDispatch, type AgentOptions, type AgentStatu
 import { type MessageId, type UserMessage } from '@deepseek-ai/dsh-llm';
 import type { AgentCancelCause, Session, SessionId } from '@deepseek-ai/dsh-session';
 import { PiRpcClient } from './rpc-client.ts';
+/** Default idle window before an unused Pi child is stopped (5 minutes). */
+export declare const DEFAULT_IDLE_TIMEOUT_MS: number;
 export interface PiAgentOptions {
     /** Base context whose dependency API the agent's own scope inherits. */
     ctx: Context;
@@ -29,6 +31,8 @@ export interface PiAgentOptions {
     rpc: PiRpcClient;
     /** Working directory reported on the session header. */
     cwd: string;
+    /** Stop an idle Pi child after this many milliseconds; 0 disables. */
+    idleTimeoutMs?: number;
     /** Diagnostics sink for image resolution and protocol notices. */
     logger?: (line: string) => void;
 }
@@ -78,9 +82,14 @@ export declare class PiAgent implements Agent {
     private readonly dispatch;
     private readonly disposeScope;
     private readonly unwatch;
+    private readonly unwatchExit;
+    private readonly idleTimeoutMs;
     private _status;
     private pendingIdle;
     private driver;
+    private idleTimer;
+    private idleStopping;
+    private disposed;
     private promptInFlight;
     private turn;
     private step;
@@ -88,6 +97,7 @@ export declare class PiAgent implements Agent {
     private firstAssistant;
     private aborted;
     private settleResolvers;
+    private turnFailure;
     private readonly toolCallSeqs;
     private currentProvider;
     private currentModel;
@@ -109,9 +119,12 @@ export declare class PiAgent implements Agent {
     whenIdle(): Promise<void>;
     runMaintenance<T>(task: (signal: AbortSignal) => Promise<T>): Promise<T>;
     private drive;
+    private clearIdleTimer;
+    private armIdleTimer;
     private runDriver;
     private runTurn;
     private waitSettled;
+    private onPiExit;
     private openStep;
     private closeStep;
     /** One live model attempt per Pi assistant message; the frontend renders it. */
