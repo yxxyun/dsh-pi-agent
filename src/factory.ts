@@ -122,10 +122,6 @@ export class PiAgentFactory implements AgentFactory {
   }
 
   async resume(ownerCtx: Context, options: ResumeAgentOptions): Promise<AgentHandle> {
-    const persistence = this.registryCtx.get('sessionPersistence')
-    if (persistence === undefined) {
-      throw new Error('cannot resume: session persistence is not configured (load a dsh-session-persistence backend)')
-    }
     const id = options.resumeSessionId
     this.options.trace?.(`resume id=${String(id)}`)
     if (options.signal?.aborted) throw new Error(`agent "${id}" resume aborted`)
@@ -203,11 +199,24 @@ export class PiAgentFactory implements AgentFactory {
     // tool-subagent's config) run on a fixed model like `provider/model`
     // while the top-level session keeps the factory default.
     const requested = agentOptions
-    const model = requested?.model !== undefined && requested.model !== ''
-      ? `${requested.provider ?? ''}/${requested.model}`.replace(/^\/+/, '')
-      : this.options.model ?? ''
-    const provider = model.split('/')[0] ?? ''
-    const modelId = model.split('/').slice(1).join('/')
+    const defaultRoute = (this.options.model ?? '').trim()
+    const defaultSlash = defaultRoute.indexOf('/')
+    let provider = defaultSlash > 0 ? defaultRoute.slice(0, defaultSlash) : ''
+    let modelId = defaultSlash > 0 ? defaultRoute.slice(defaultSlash + 1) : defaultRoute
+    const requestedModel = requested?.model
+    if (requestedModel !== undefined && requestedModel !== '') {
+      const requestedSlash = requestedModel.indexOf('/')
+      if (requested?.provider !== undefined && requested.provider !== '') {
+        provider = requested.provider
+        modelId = requestedModel
+      } else if (requestedSlash > 0) {
+        provider = requestedModel.slice(0, requestedSlash)
+        modelId = requestedModel.slice(requestedSlash + 1)
+      } else {
+        modelId = requestedModel
+      }
+    }
+    const modelRoute = provider !== '' && modelId !== '' ? `${provider}/${modelId}` : undefined
 
     // Rebuild the Pi session from DSH's durable log: the child inherits the
     // complete conversation (DSH-native turns and earlier Pi turns alike), so
@@ -224,7 +233,7 @@ export class PiAgentFactory implements AgentFactory {
     })
     const rpc = new PiRpcClient({
       cwd,
-      model: model === '' ? undefined : model,
+      model: modelRoute,
       piPath: this.options.piPath,
       sessionFile,
       logger: this.options.logger,

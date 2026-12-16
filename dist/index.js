@@ -23,7 +23,7 @@
  *         piPath: 'pi'                      # or an absolute path
  *         cwd: '/path/to/your/project'
  *         model: 'provider/model'           # e.g. anthropic/claude-sonnet-4-5
- *         # presetName: 'Режим PI'          # roster label
+ *         # presetName: 'PI 模式'            # roster label
  *         # presetId: 'pi'                  # preset identity
  *         # registerPreset: true            # add the mode to the picker
  *         # modeAware: true                 # false = Pi for every session
@@ -113,9 +113,9 @@ export function apply(ctx, config) {
             if (config.registerPreset !== false) {
                 void registerPiPreset(ctx, {
                     id: presetId,
-                    name: config.presetName ?? 'Режим PI',
+                    name: config.presetName ?? 'PI 模式',
                     description: config.presetDescription
-                        ?? 'Запускает сессию на движке Pi (pi --mode rpc). Другие режимы используют стандартный движок DSH.',
+                        ?? '使用 Pi 引擎（pi --mode rpc）运行会话；其他模式使用 DSH 原生引擎。',
                     order: config.presetOrder ?? 5,
                     trace,
                 });

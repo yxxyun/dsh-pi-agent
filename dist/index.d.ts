@@ -23,7 +23,7 @@
  *         piPath: 'pi'                      # or an absolute path
  *         cwd: '/path/to/your/project'
  *         model: 'provider/model'           # e.g. anthropic/claude-sonnet-4-5
- *         # presetName: 'Режим PI'          # roster label
+ *         # presetName: 'PI 模式'            # roster label
  *         # presetId: 'pi'                  # preset identity
  *         # registerPreset: true            # add the mode to the picker
  *         # modeAware: true                 # false = Pi for every session
@@ -49,7 +49,7 @@ export interface Config {
     modeAware?: boolean;
     /** Preset id added to the agent-preset roster (default `pi`). */
     presetId?: string;
-    /** Preset display name (default `Режим PI`). */
+    /** Preset display name (default `PI 模式`). */
     presetName?: string;
     /** Preset description shown in the mode picker. */
     presetDescription?: string;

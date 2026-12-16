@@ -98,10 +98,12 @@ export class PiRpcClient {
     })
     this.proc.stdout!.setEncoding('utf8')
     this.proc.stdout!.on('data', (chunk: string) => this.onData(chunk))
+    this.proc.stdout!.on('end', () => this.flushBuffer())
     this.proc.stderr!.setEncoding('utf8')
     this.proc.stderr!.on('data', (chunk: string) => this.logger?.(`[pi:stderr] ${chunk.trimEnd()}`))
     this.proc.on('error', (error) => this.logger?.(`[pi:error] ${String(error)}`))
     this.proc.on('exit', (code, signal) => {
+      this.flushBuffer()
       this.closed = true
       this.logger?.(`[pi:exit] code=${String(code)} signal=${String(signal)}`)
       const failure = new Error(`pi process exited (code=${String(code)} signal=${String(signal)})`)
@@ -129,16 +131,27 @@ export class PiRpcClient {
     while ((index = this.buffer.indexOf('\n')) !== -1) {
       const line = this.buffer.slice(0, index)
       this.buffer = this.buffer.slice(index + 1)
-      if (line.trim() === '') continue
-      let message: unknown
-      try {
-        message = JSON.parse(line)
-      } catch {
-        this.logger?.(`[pi:bad-json] ${line.slice(0, 200)}`)
-        continue
-      }
-      this.dispatch(message)
+      this.handleLine(line)
     }
+  }
+
+  private flushBuffer(): void {
+    if (this.buffer === '') return
+    const line = this.buffer
+    this.buffer = ''
+    this.handleLine(line)
+  }
+
+  private handleLine(line: string): void {
+    if (line.trim() === '') return
+    let message: unknown
+    try {
+      message = JSON.parse(line)
+    } catch {
+      this.logger?.(`[pi:bad-json] ${line.slice(0, 200)}`)
+      return
+    }
+    this.dispatch(message)
   }
 
   private dispatch(message: unknown): void {

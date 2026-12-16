@@ -294,13 +294,19 @@ export async function buildPiSessionFile(options: BuildPiSessionFileOptions): Pr
   const entries: PiMessageEntry[] = []
   let parentId: string | null = null
 
-  for (const event of session.snapshotEvents()) {
+  const events = [...session.snapshotEvents()]
+  // turn/end is stored after every assistant message of the turn, so resolve
+  // the stop reasons before converting any assistant message.
+  for (const event of events) {
+    if (event.type === 'turn/end') {
+      finishReasons.set(event.data.turn, event.data.reason as { kind: string })
+    }
+  }
+
+  for (const event of events) {
     switch (event.type) {
-      case 'turn/end': {
-        const reason = event.data.reason
-        finishReasons.set(event.data.turn, reason as { kind: string })
+      case 'turn/end':
         break
-      }
       case 'tool/call':
         toolNames.set(String(event.data.callId), event.data.name)
         break

@@ -6,7 +6,7 @@
 # declaration, appends `dsh-pi-agent` to the bundle stack. The profile boot then
 # merges THIS patch (a single `insert` of the plugin row).
 #
-# The row is mode-aware: it registers the "Режим PI" preset next to the shipped
+# The row is mode-aware: it registers the "PI 模式" preset next to the shipped
 # modes and routes only sessions created under it to a `pi --mode rpc` child.
 # Every other mode keeps DSH's own agent loop, so the native `agent-loop` row
 # must stay ENABLED — do not disable it for this plugin.
@@ -25,7 +25,7 @@
         # Windows installs `pi` as a .cmd shim; the plugin spawns it via cmd.exe.
         piPath: 'pi'
         # presetId: 'pi'
-        # presetName: 'Режим PI'
+        # presetName: 'PI 模式'
         # presetOrder: 5
         # registerPreset: true
         # fallbackEngine: 'native'

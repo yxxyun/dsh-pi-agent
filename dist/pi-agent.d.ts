@@ -60,6 +60,8 @@ declare class PiInbox implements InboxContract {
      * discarded — they are entering a turn, which the `claimed` event announces.
      */
     claim(target: InboxTarget, turn: number): UserMessage[];
+    /** Remove and return one specific next-step message forwarded as a live steer. */
+    claimNextStep(messageId: MessageId, turn: number): UserMessage | undefined;
     private locate;
     private mutate;
 }
@@ -79,6 +81,7 @@ export declare class PiAgent implements Agent {
     private _status;
     private pendingIdle;
     private driver;
+    private promptInFlight;
     private turn;
     private step;
     private stepOpen;

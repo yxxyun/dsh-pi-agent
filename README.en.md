@@ -11,7 +11,7 @@
 
 Run the [Pi coding agent](https://github.com/earendil-works/pi) ([`@earendil-works/pi-coding-agent`](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)) as the agent loop inside [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) ([`@deepseek-ai/dsh`](https://www.npmjs.com/package/@deepseek-ai/dsh)): a DSH `Agent` plugin that drives a headless `pi --mode rpc` child process, so DSH's frontend — session log, hooks, presets, web UI — works unchanged.
 
-By default the plugin is **mode-aware**: it adds a **Режим PI** / `pi` entry to
+By default the plugin is **mode-aware**: it adds a **PI 模式** / `pi` entry to
 the agent-preset picker and routes only sessions created under that preset to
 the Pi child. Sessions in Standard / PTC / Minimal / Creator keep DSH's native
 `agent-loop`. A legacy Pi-for-everything mode is still available with
@@ -19,7 +19,7 @@ the Pi child. Sessions in Standard / PTC / Minimal / Creator keep DSH's native
 
 > **Looking for one of these?**
 > - *"How do I use pi inside DeepSeek Harness / DSH?"* — you are in the right place.
-> - *"Swap the DSH agent-loop for the pi coding agent loop?"* — use `modeAware: false` and disable the native `agent-loop` row, or select **Режим PI** per session.
+> - *"Swap the DSH agent-loop for the pi coding agent loop?"* — use `modeAware: false` and disable the native `agent-loop` row, or select **PI 模式** per session.
 > - *"Run pi with a web UI / browser frontend?"* — dsh-pi-agent + the official DSH web app gives pi the full web interface: session persistence, hooks, presets, model selection.
 > - *"Use a minimal clean prompt inside DSH?"* — the pi engine keeps its ~300-token system prompt and four tools; DSH's prompt assembly never reaches the model. Zero prompt injection.
 > - *"Claude Code / Codex subagents inside DSH?"* — DSH already supports those natively; this plugin adds pi as an engine option the same way.
@@ -42,7 +42,7 @@ Pi is a minimal harness: a ~300-token system prompt, four tools (`read`/`bash`/`
 
 This plugin gives you both at once: **DSH's engineering shell around Pi's clean engine.** When a session runs on the Pi engine, the model sees exactly what it would see running `pi` directly in the same working directory — no extra prompt sections, no extra tools, no hidden reminders. DSH's own prompt assembly (`dsh-system-prompt`) and tool surface are bypassed entirely for sessions driven by the Pi factory.
 
-It also makes a clean A/B experiment: same frontend, same session format, switch to **Режим PI** (or disable the plugin) to compare DSH's native loop against the bare Pi loop.
+It also makes a clean A/B experiment: same frontend, same session format, switch to **PI 模式** (or disable the plugin) to compare DSH's native loop against the bare Pi loop.
 
 ## What changes vs. what doesn't
 
@@ -123,7 +123,7 @@ dsh plugin --profile <name> add github:sozercaniekosmosa/dsh-pi-agent
 dsh plugin --profile <name> add dsh-pi-agent
 ```
 
-The bundle patch inserts the mode-aware `pi-agent` row and adds the **Режим PI**
+The bundle patch inserts the mode-aware `pi-agent` row and adds the **PI 模式**
 preset to the picker. If the profile already carries a manual `- insert:` block
 for `pi-agent` in its own `cordis.patch.yml`, delete it first — two inserts
 would mount two Pi factories.
@@ -161,7 +161,7 @@ on):
         cwd: '/path/to/project'
         debug: true
         # presetId: 'pi'
-        # presetName: 'Режим PI'
+        # presetName: 'PI 模式'
         # presetOrder: 5
         # fallbackEngine: 'native'
 ```
@@ -213,7 +213,7 @@ Mount in the profile patch layer (`cordis.patch.yml`):
         cwd: '/path/to/your/project'      # fallback working directory
         model: 'anthropic/claude-sonnet-4-5'  # provider/model route
         presetId: 'pi'
-        presetName: 'Режим PI'
+        presetName: 'PI 模式'
         debug: false
 
 # Legacy Pi-only: use Pi for every session and disable agent-loop.
@@ -240,7 +240,7 @@ Mount in the profile patch layer (`cordis.patch.yml`):
 | `debug` | `boolean` | `false` | Append protocol diagnostics to `<os tmpdir>/dsh-pi-agent.log` |
 | `modeAware` | `boolean` | `true` | Route only the `pi` preset to Pi; `false` = Pi for every session |
 | `presetId` | `string` | `'pi'` | Preset id added to the agent-preset roster |
-| `presetName` | `string` | `'Режим PI'` | Preset display name in the mode picker |
+| `presetName` | `string` | `'PI 模式'` | Preset display name in the mode picker |
 | `presetDescription` | `string` | built-in | Preset description shown in the picker |
 | `presetOrder` | `number` | `5` | Preset sort order |
 | `registerPreset` | `boolean` | `true` | Add the preset to the picker |

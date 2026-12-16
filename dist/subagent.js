@@ -176,5 +176,8 @@ export function apply(ctx, config) {
         piPath: config.piPath === undefined || config.piPath === '' ? 'pi' : config.piPath,
         timeoutMs,
     });
-    ctx.subagents.registerProvider(provider);
+    ctx.effect(() => {
+        const unregister = ctx.subagents.registerProvider(provider);
+        return () => { unregister(); };
+    }, 'pi-subagent.provider');
 }

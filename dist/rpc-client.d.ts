@@ -68,6 +68,8 @@ export declare class PiRpcClient {
     private readonly logger?;
     constructor(options: PiRpcClientOptions);
     private onData;
+    private flushBuffer;
+    private handleLine;
     private dispatch;
     /**
      * Send one command and await its correlated response.

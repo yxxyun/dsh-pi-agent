@@ -11,11 +11,11 @@
 
 Запускайте [Pi coding agent](https://github.com/earendil-works/pi) ([`@earendil-works/pi-coding-agent`](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)) как agent loop внутри [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) ([`@deepseek-ai/dsh`](https://www.npmjs.com/package/@deepseek-ai/dsh)): это плагин DSH `Agent`, который управляет дочерним процессом `pi --mode rpc` в headless-режиме, так что фронтенд DSH — журнал сессии, хуки, пресеты, веб-UI — работает без изменений.
 
-По умолчанию плагин **учитывает режим (mode-aware)**: он добавляет в список выбора пресетов агента пункт **Режим PI** / `pi` и направляет в дочерний Pi только сессии, созданные под этим пресетом. Сессии в Standard / PTC / Minimal / Creator сохраняют нативный `agent-loop` DSH. Старый режим «Pi для всего» по-прежнему доступен через `modeAware: false`.
+По умолчанию плагин **учитывает режим (mode-aware)**: он добавляет в список выбора пресетов агента пункт **PI 模式** / `pi` и направляет в дочерний Pi только сессии, созданные под этим пресетом. Сессии в Standard / PTC / Minimal / Creator сохраняют нативный `agent-loop` DSH. Старый режим «Pi для всего» по-прежнему доступен через `modeAware: false`.
 
 > **Ищете что-то из этого?**
 > - *«Как использовать pi внутри DeepSeek Harness / DSH?»* — вы попали по адресу.
-> - *«Заменить agent-loop DSH на цикл pi coding agent?»* — используйте `modeAware: false` и отключите нативную строку `agent-loop` или выбирайте **Режим PI** для конкретной сессии.
+> - *«Заменить agent-loop DSH на цикл pi coding agent?»* — используйте `modeAware: false` и отключите нативную строку `agent-loop` или выбирайте **PI 模式** для конкретной сессии.
 > - *«Запустить pi с веб-UI / браузерным фронтендом?»* — dsh-pi-agent + официальное веб-приложение DSH дают pi полный веб-интерфейс: персистентность сессий, хуки, пресеты, выбор модели.
 > - *«Использовать минимальный чистый промпт внутри DSH?»* — движок pi сохраняет свой системный промпт (~300 токенов) и четыре инструмента; сборка промпта DSH вообще не доходит до модели. Ноль внедрения в промпт.
 > - *«Субагенты Claude Code / Codex внутри DSH?»* — DSH уже поддерживает их нативно; этот плагин добавляет pi как вариант движка тем же способом.
@@ -38,7 +38,7 @@ Pi — минималистичный harness: системный промпт ~
 
 Этот плагин даёт и то и другое сразу: **инженерную оболочку DSH вокруг чистого движка Pi.** Когда сессия работает на движке Pi, модель видит ровно то же, что при запуске `pi` напрямую в том же рабочем каталоге — никаких дополнительных секций промпта, лишних инструментов или скрытых напоминаний. Сборка промпта DSH (`dsh-system-prompt`) и набор инструментов DSH полностью обходятся для сессий, которыми управляет фабрика Pi.
 
-Это ещё и чистый A/B-эксперимент: тот же фронтенд, тот же формат сессии — переключитесь на **Режим PI** (или отключите плагин), чтобы сравнить нативный цикл DSH с «голым» циклом Pi.
+Это ещё и чистый A/B-эксперимент: тот же фронтенд, тот же формат сессии — переключитесь на **PI 模式** (или отключите плагин), чтобы сравнить нативный цикл DSH с «голым» циклом Pi.
 
 ## Что меняется, а что нет
 
@@ -120,7 +120,7 @@ dsh plugin --profile <name> add github:sozercaniekosmosa/dsh-pi-agent
 dsh plugin --profile <name> add dsh-pi-agent
 ```
 
-Патч бандла вставляет mode-aware строку `pi-agent` и добавляет пресет **Режим PI**
+Патч бандла вставляет mode-aware строку `pi-agent` и добавляет пресет **PI 模式**
 в список выбора. Если в профиле уже есть ручной блок `- insert:` для `pi-agent`
 в его собственном `cordis.patch.yml`, сначала удалите его — два insert'а
 смонтируют две фабрики Pi.
@@ -158,7 +158,7 @@ dsh plugin --profile <name> add "file:/absolute/path/dsh-pi-agent-0.3.0.tgz"
         cwd: '/path/to/project'
         debug: true
         # presetId: 'pi'
-        # presetName: 'Режим PI'
+        # presetName: 'PI 模式'
         # presetOrder: 5
         # fallbackEngine: 'native'
 ```
@@ -214,7 +214,7 @@ dsh plugin --profile <name> add "file:/absolute/path/dsh-pi-agent-0.3.0.tgz"
         cwd: '/path/to/your/project'      # запасной рабочий каталог
         model: 'anthropic/claude-sonnet-4-5'  # маршрут provider/model
         presetId: 'pi'
-        presetName: 'Режим PI'
+        presetName: 'PI 模式'
         debug: false
 
 # Устаревший режим только Pi: использовать Pi для всех сессий и отключить agent-loop.
@@ -241,7 +241,7 @@ dsh plugin --profile <name> add "file:/absolute/path/dsh-pi-agent-0.3.0.tgz"
 | `debug` | `boolean` | `false` | Дописывать протокольную диагностику в `<os tmpdir>/dsh-pi-agent.log` |
 | `modeAware` | `boolean` | `true` | Направлять в Pi только пресет `pi`; `false` = Pi для каждой сессии |
 | `presetId` | `string` | `'pi'` | Id пресета, добавляемого в реестр пресетов агента |
-| `presetName` | `string` | `'Режим PI'` | Отображаемое имя пресета в выборе режима |
+| `presetName` | `string` | `'PI 模式'` | Отображаемое имя пресета в выборе режима |
 | `presetDescription` | `string` | встроенное | Описание пресета, показываемое в выборе |
 | `presetOrder` | `number` | `5` | Порядок сортировки пресета |
 | `registerPreset` | `boolean` | `true` | Добавлять пресет в список выбора |

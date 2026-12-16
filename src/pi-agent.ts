@@ -144,6 +144,15 @@ class PiInbox implements InboxContract {
     return claimed
   }
 
+  /** Remove and return one specific next-step message forwarded as a live steer. */
+  claimNextStep(messageId: MessageId, turn: number): UserMessage | undefined {
+    const index = this.state['next-step'].findIndex((message) => message.id === messageId)
+    if (index < 0) return undefined
+    const [claimed] = this.mutate('next-step', index, 1, [], false)
+    if (claimed !== undefined) this.dispatch.emit('agent/inbox/claimed', { message: claimed, turn })
+    return claimed
+  }
+
   private locate(messageId: MessageId): InboxLocation | undefined {
     for (const target of ['next-turn', 'next-step'] as const) {
       const index = this.state[target].findIndex((message) => message.id === messageId)
@@ -372,6 +381,7 @@ export class PiAgent implements Agent {
   private _status: AgentStatus = 'idle'
   private pendingIdle: (() => void)[] = []
   private driver: Promise<void> | null = null
+  private promptInFlight = false
   private turn = 0
   private step = 0
   private stepOpen = false
@@ -442,11 +452,15 @@ export class PiAgent implements Agent {
     this.inbox.append('next-step', message)
     // Pi supports interrupting a live run with its `steer` command; when idle
     // the next prompt carries the message.
-    if (this.rpc.running && this._status === 'running') {
-      void this.steerPi(message)
-    } else {
-      void this.drive()
+    if (this.promptInFlight && this._status === 'running') {
+      const claimed = this.inbox.claimNextStep(message.id, this.turn)
+      if (claimed !== undefined) {
+        this.session.append('user/message', claimed, { surfaceOp: 'append' })
+        void this.steerPi(claimed)
+      }
+      return
     }
+    void this.drive()
   }
 
   /** Forward one live-run steering message, images included. */
@@ -499,7 +513,7 @@ export class PiAgent implements Agent {
 
   private async runDriver(): Promise<void> {
     while (!this.aborted) {
-      if (this.inbox.nextTurn.length === 0) break
+      if (this.inbox.nextTurn.length === 0 && this.inbox.nextStep.length === 0) break
       this.turn += 1
       await this.runTurn()
     }
@@ -542,8 +556,14 @@ export class PiAgent implements Agent {
       // Arm the settle wait BEFORE issuing the prompt: `agent_settled` can
       // arrive before the prompt response envelope.
       const settled = this.waitSettled()
-      await this.rpc.prompt(promptText, images)
-      await settled
+      this.promptInFlight = true
+      try {
+        await this.rpc.prompt(promptText, images)
+        await settled.promise
+      } finally {
+        this.promptInFlight = false
+        settled.cancel()
+      }
     } catch (error: unknown) {
       endReason = this.aborted
         ? { kind: 'aborted', reason: { kind: 'user' } }
@@ -558,10 +578,19 @@ export class PiAgent implements Agent {
     }
   }
 
-  private waitSettled(): Promise<void> {
-    return new Promise<void>((resolve) => {
-      this.settleResolvers.push(resolve)
+  private waitSettled(): { promise: Promise<void>; cancel: () => void } {
+    let resolvePromise!: () => void
+    const promise = new Promise<void>((resolve) => {
+      resolvePromise = resolve
     })
+    this.settleResolvers.push(resolvePromise)
+    return {
+      promise,
+      cancel: () => {
+        const index = this.settleResolvers.indexOf(resolvePromise)
+        if (index >= 0) this.settleResolvers.splice(index, 1)
+      },
+    }
   }
 
   private openStep(): void {
@@ -715,7 +744,9 @@ export class PiAgent implements Agent {
           content: [{ type: 'text', text: resultText }],
           isError,
         })
-        const callSeq = this.toolCallSeqs.get(String(callId))
+        const key = String(callId)
+        const callSeq = this.toolCallSeqs.get(key)
+        this.toolCallSeqs.delete(key)
         this.session.append(
           'tool/result',
           { turn: this.turn, step: this.step, message },
@@ -728,6 +759,7 @@ export class PiAgent implements Agent {
         // slightly before it, and settling on `agent_end` lets a stale
         // `agent_settled` from the previous turn resolve the next turn's wait
         // before the new run's events even start.
+        this.promptInFlight = false
         const resolvers = this.settleResolvers.splice(0)
         for (const resolve of resolvers) resolve()
         return

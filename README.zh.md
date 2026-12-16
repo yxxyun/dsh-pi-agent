@@ -10,11 +10,11 @@
 
 把 [Pi coding agent](https://github.com/earendil-works/pi)（npm 包 [`@earendil-works/pi-coding-agent`](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)）作为 agent loop 跑在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（npm 包 [`@deepseek-ai/dsh`](https://www.npmjs.com/package/@deepseek-ai/dsh)）里：一个 DSH `Agent` 插件，驱动无头模式的 `pi --mode rpc` 子进程，DSH 前端（会话日志、hooks、预设、Web UI）无需任何改动即可使用。
 
-默认情况下插件是**模式感知（mode-aware）**的：它会在 agent 预设选择器中加入 **Режим PI** / `pi` 条目，并只把在该预设下创建的会话路由到 Pi 子进程。Standard / PTC / Minimal / Creator 模式下的会话保留 DSH 原生的 `agent-loop`。旧的「所有会话都用 Pi」模式仍可通过 `modeAware: false` 启用。
+默认情况下插件是**模式感知（mode-aware）**的：它会在 agent 预设选择器中加入 **PI 模式** / `pi` 条目，并只把在该预设下创建的会话路由到 Pi 子进程。Standard / PTC / Minimal / Creator 模式下的会话保留 DSH 原生的 `agent-loop`。旧的「所有会话都用 Pi」模式仍可通过 `modeAware: false` 启用。
 
 > **在找以下任何一个？**
 > - *“怎么在 DeepSeek Harness / DSH 里用 pi？”* —— 来对地方了。
-> - *“把 DSH 的 agent-loop 换成 pi coding agent 的 loop？”* —— 使用 `modeAware: false` 并禁用原生 `agent-loop` 行，或按会话选择 **Режим PI**。
+> - *“把 DSH 的 agent-loop 换成 pi coding agent 的 loop？”* —— 使用 `modeAware: false` 并禁用原生 `agent-loop` 行，或按会话选择 **PI 模式**。
 > - *“给 pi 配一个 Web UI / 浏览器前端？”* —— dsh-pi-agent + 官方 DSH web app 给 pi 完整的 Web 界面：会话持久化、hooks、预设、模型选择。
 > - *“在 DSH 里用极简纯净的提示词？”* —— pi 引擎保持 ~300 token 系统提示词和四个工具，DSH 的提示词组装永远到不了模型面前。零提示词注入。
 > - *“DSH 里能不能像接 Claude Code / Codex 那样接 pi？”* —— DSH 已原生支持它们；本插件以同样的方式把 pi 加为引擎选项。
@@ -37,7 +37,7 @@ Pi 是一个极简 harness：~300 token 的系统提示词、四个工具（`rea
 
 本插件让你同时拥有两者：**DSH 的工程外壳 + Pi 的纯净内核**。当会话运行在 Pi 引擎上时，模型看到的内容与在同一目录直接运行 `pi` 完全一致——没有额外的提示词段落、没有额外的工具、没有隐藏的 reminder。对于由此工厂驱动的会话，DSH 自己的提示词组装（`dsh-system-prompt`）和工具面被完全绕过。
 
-它同时是一个干净的 A/B 实验：同一前端、同一会话格式，切换到 **Режим PI**（或禁用本插件）即可对比 DSH 原生 loop 与裸 Pi loop 的表现。
+它同时是一个干净的 A/B 实验：同一前端、同一会话格式，切换到 **PI 模式**（或禁用本插件）即可对比 DSH 原生 loop 与裸 Pi loop 的表现。
 
 ## 改变与不改变
 
@@ -117,7 +117,7 @@ dsh plugin --profile <name> add github:sozercaniekosmosa/dsh-pi-agent
 dsh plugin --profile <name> add dsh-pi-agent
 ```
 
-bundle patch 会插入模式感知的 `pi-agent` 行，并把 **Режим PI** 预设加入选择器。
+bundle patch 会插入模式感知的 `pi-agent` 行，并把 **PI 模式** 预设加入选择器。
 如果 profile 自己的 `cordis.patch.yml` 里已经有针对 `pi-agent` 的手写
 `- insert:` 块，请先删除——两个 insert 会挂载两个 Pi 工厂。
 
@@ -153,7 +153,7 @@ dsh plugin --profile <name> add "file:/absolute/path/dsh-pi-agent-0.3.0.tgz"
         cwd: '/path/to/project'
         debug: true
         # presetId: 'pi'
-        # presetName: 'Режим PI'
+        # presetName: 'PI 模式'
         # presetOrder: 5
         # fallbackEngine: 'native'
 ```
@@ -205,7 +205,7 @@ dsh plugin --profile <name> add "file:/absolute/path/dsh-pi-agent-0.3.0.tgz"
         cwd: '/path/to/your/project'      # 回退工作目录
         model: 'anthropic/claude-sonnet-4-5'  # provider/model 路由
         presetId: 'pi'
-        presetName: 'Режим PI'
+        presetName: 'PI 模式'
         debug: false
 
 # 旧的「全部用 Pi」：所有会话都用 Pi，并禁用 agent-loop。
@@ -231,7 +231,7 @@ dsh plugin --profile <name> add "file:/absolute/path/dsh-pi-agent-0.3.0.tgz"
 | `debug` | `boolean` | `false` | 将协议诊断追加到 `<os tmpdir>/dsh-pi-agent.log` |
 | `modeAware` | `boolean` | `true` | 只把 `pi` 预设路由到 Pi；`false` = 每个会话都用 Pi |
 | `presetId` | `string` | `'pi'` | 加入 agent 预设名册的预设 id |
-| `presetName` | `string` | `'Режим PI'` | 模式选择器中显示的预设名称 |
+| `presetName` | `string` | `'PI 模式'` | 模式选择器中显示的预设名称 |
 | `presetDescription` | `string` | 内置 | 选择器中显示的预设描述 |
 | `presetOrder` | `number` | `5` | 预设排序顺序 |
 | `registerPreset` | `boolean` | `true` | 是否把预设加入选择器 |

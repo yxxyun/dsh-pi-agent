@@ -86,6 +86,16 @@ class PiInbox {
             this.dispatch.emit('agent/inbox/claimed', { message, turn });
         return claimed;
     }
+    /** Remove and return one specific next-step message forwarded as a live steer. */
+    claimNextStep(messageId, turn) {
+        const index = this.state['next-step'].findIndex((message) => message.id === messageId);
+        if (index < 0)
+            return undefined;
+        const [claimed] = this.mutate('next-step', index, 1, [], false);
+        if (claimed !== undefined)
+            this.dispatch.emit('agent/inbox/claimed', { message: claimed, turn });
+        return claimed;
+    }
     locate(messageId) {
         for (const target of ['next-turn', 'next-step']) {
             const index = this.state[target].findIndex((message) => message.id === messageId);
@@ -289,6 +299,7 @@ export class PiAgent {
     _status = 'idle';
     pendingIdle = [];
     driver = null;
+    promptInFlight = false;
     turn = 0;
     step = 0;
     stepOpen = false;
@@ -354,12 +365,15 @@ export class PiAgent {
         this.inbox.append('next-step', message);
         // Pi supports interrupting a live run with its `steer` command; when idle
         // the next prompt carries the message.
-        if (this.rpc.running && this._status === 'running') {
-            void this.steerPi(message);
+        if (this.promptInFlight && this._status === 'running') {
+            const claimed = this.inbox.claimNextStep(message.id, this.turn);
+            if (claimed !== undefined) {
+                this.session.append('user/message', claimed, { surfaceOp: 'append' });
+                void this.steerPi(claimed);
+            }
+            return;
         }
-        else {
-            void this.drive();
-        }
+        void this.drive();
     }
     /** Forward one live-run steering message, images included. */
     async steerPi(message) {
@@ -408,7 +422,7 @@ export class PiAgent {
     }
     async runDriver() {
         while (!this.aborted) {
-            if (this.inbox.nextTurn.length === 0)
+            if (this.inbox.nextTurn.length === 0 && this.inbox.nextStep.length === 0)
                 break;
             this.turn += 1;
             await this.runTurn();
@@ -450,8 +464,15 @@ export class PiAgent {
             // Arm the settle wait BEFORE issuing the prompt: `agent_settled` can
             // arrive before the prompt response envelope.
             const settled = this.waitSettled();
-            await this.rpc.prompt(promptText, images);
-            await settled;
+            this.promptInFlight = true;
+            try {
+                await this.rpc.prompt(promptText, images);
+                await settled.promise;
+            }
+            finally {
+                this.promptInFlight = false;
+                settled.cancel();
+            }
         }
         catch (error) {
             endReason = this.aborted
@@ -469,9 +490,19 @@ export class PiAgent {
         }
     }
     waitSettled() {
-        return new Promise((resolve) => {
-            this.settleResolvers.push(resolve);
+        let resolvePromise;
+        const promise = new Promise((resolve) => {
+            resolvePromise = resolve;
         });
+        this.settleResolvers.push(resolvePromise);
+        return {
+            promise,
+            cancel: () => {
+                const index = this.settleResolvers.indexOf(resolvePromise);
+                if (index >= 0)
+                    this.settleResolvers.splice(index, 1);
+            },
+        };
     }
     openStep() {
         if (this.stepOpen)
@@ -604,7 +635,9 @@ export class PiAgent {
                     content: [{ type: 'text', text: resultText }],
                     isError,
                 });
-                const callSeq = this.toolCallSeqs.get(String(callId));
+                const key = String(callId);
+                const callSeq = this.toolCallSeqs.get(key);
+                this.toolCallSeqs.delete(key);
                 this.session.append('tool/result', { turn: this.turn, step: this.step, message }, { surfaceOp: 'append', ...(callSeq !== undefined ? { sourceEventSeqs: [callSeq] } : {}) });
                 return;
             }
@@ -613,6 +646,7 @@ export class PiAgent {
                 // slightly before it, and settling on `agent_end` lets a stale
                 // `agent_settled` from the previous turn resolve the next turn's wait
                 // before the new run's events even start.
+                this.promptInFlight = false;
                 const resolvers = this.settleResolvers.splice(0);
                 for (const resolve of resolvers)
                     resolve();
