@@ -47,9 +47,45 @@ Upstream targeted **DSH 0.1.0-rc.7**. This tree is ported to **DSH 0.3.0-rc.2**
 - `package.json` ships `dsh.manifestVersion: 1` + `dsh.bundle.patch:
   ./cordis.patch.yml` and includes the patch in `files`, so
   `dsh plugin add github:sozercaniekosmosa/dsh-pi-agent` installs the bundle
-  and adds **Режим PI** to the picker without manual profile edits.
-- `cordis.patch.yml` inserts the mode-aware `pi-agent` row with `piPath: 'pi'`
-  and documents the optional config keys.
+  and adds **PI mode** to the picker without manual profile edits.
+- `cordis.patch.yml` inserts the mode-aware `pi-agent` row and documents the
+  optional config keys; `piPath` is now only an optional override of the
+  plugin's bundled Pi CLI.
+
+### Native Pi sessions (0.3.0)
+
+- `src/factory.ts` no longer rebuilds a Pi session file from DSH's event log.
+  It derives a stable Pi-native session id from the DSH session id and starts
+  the child with `--session-id`, so Pi owns its native session storage and
+  Pi-side context state across DSH restarts. The id is `dsh-` plus the
+  sanitized DSH id: characters outside `A-Za-z0-9._-` become `_`, leading and
+  trailing non-alphanumeric characters are trimmed, and an empty result falls
+  back to `session`.
+- DSH's event log remains a mirror for the DSH UI and recovery; it is not
+  replayed into Pi. Sessions from earlier plugin versions (whose history lived
+  in rebuilt `~/.dsh/pi-sessions/` files) are not migrated.
+- `src/rpc-client.ts` replaces the `sessionFile` option (`--session`) with
+  `sessionId` (`--session-id`); without an id the child still runs ephemeral
+  (`--no-session`).
+- When the DSH log already contains conversation events (`user/message`,
+  `assistant/message`, `tool/call`, `tool/result`), the factory queries Pi's
+  `get_state` after spawning and refuses to attach when the session is missing
+  or empty (`messageCount === 0` or unavailable), so a resumed session cannot
+  silently continue with an empty context.
+- `src/factory.ts` no longer resolves the attachment service for history
+  rebuilds; image forwarding on new user/steer messages remains in
+  `src/pi-agent.ts`.
+
+### Bundled Pi CLI (0.3.0)
+
+- `package.json` now depends on `@earendil-works/pi-coding-agent@1.10.0`.
+  `src/spawn-pi.ts` resolves the package's bundled `dist/bundle/cli.js`, so a
+  standalone `pi` install on PATH is no longer required. The old
+  `piPath: 'pi'` default is treated as an alias for the bundled CLI; explicit
+  paths still override it.
+- The bundled JS CLI is launched with `process.execPath` (and
+  `ELECTRON_RUN_AS_NODE=1` inside Electron); explicit `.cmd` or bare
+  executable overrides keep the Windows `cmd.exe` launch path.
 
 ### Multi-turn settle race fix (0.3.0)
 
@@ -57,16 +93,20 @@ Upstream targeted **DSH 0.1.0-rc.7**. This tree is ported to **DSH 0.3.0-rc.2**
   Settling on `agent_end` as well allowed a late `agent_settled` from the
   previous run to resolve the next turn's wait before its events arrived,
   dropping the second turn's assistant/tool events. Verified with a two-turn
-  bash tool-loop harness plus history handoff and a resumed Pi child.
+  bash tool-loop harness plus a resumed Pi child.
 
 ### Windows spawn fix (0.3.0)
 
-- `src/spawn-pi.ts` now invokes `cmd.exe /d /s /c` with one fully quoted,
+- `src/spawn-pi.ts` invokes `cmd.exe /d /s /c` with one fully quoted,
   verbatim command line (`windowsVerbatimArguments: true`) instead of letting
   Node's `shell: true` wrap an already-quoted command line. The old form
   stripped the outer quotes and broke `pi.cmd`'s `%~dp0` lookup on Windows.
-- Bare `pi` stays unquoted so cmd resolves `pi.cmd` via `PATHEXT`; absolute
-  paths with spaces are quoted as a whole token.
+- These `cmd.exe` rules apply to explicit `piPath` overrides (`.cmd`/`.bat`
+  shims, extension-less command names, and other non-`.exe` Windows targets);
+  the default bundled JS CLI is launched with `process.execPath` instead (see
+  Bundled Pi CLI above).
+- Explicit bare command names stay unquoted so cmd resolves them via `PATHEXT`;
+  absolute paths with spaces are quoted as a whole token.
 - Both `rpc-client.ts` and `subagent.ts` pass `windowsVerbatimArguments`.
 
 ### Verification
@@ -88,9 +128,11 @@ Upstream targeted **DSH 0.1.0-rc.7**. The 0.2.x line was ported to **DSH
 
 - `ctx.agents.setFactory` accepts exactly one factory and throws
   `an agent factory is already registered` on a second registration.
-- The native `agent-loop` row is required, and a profile patch that changes its
-  `name` is rejected by the loader (`patch: name mismatch … skipping`), so the
-  swap is: `- id: agent-loop` + `disabled: true`, then insert `dsh-pi-agent`.
+- For the legacy Pi-only mount (before mode-aware routing / `modeAware: false`),
+  the native `agent-loop` row must be disabled, and a profile patch that changes
+  its `name` is rejected by the loader (`patch: name mismatch … skipping`), so
+  the swap is: `- id: agent-loop` + `disabled: true`, then insert
+  `dsh-pi-agent`.
 - Verified on a desktop profile: `apply` runs, the factory registers, sessions
   create/resume through the plugin, and the native loop stays off.
 
@@ -101,6 +143,8 @@ Upstream targeted **DSH 0.1.0-rc.7**. The 0.2.x line was ported to **DSH
   `EINVAL`. The spawn spec now builds a quoted command line and runs it through
   `cmd.exe` for `.cmd`/`.bat`/extension-less targets.
 - Used by both `rpc-client.ts` (the loop) and `subagent.ts` (`pi -p`).
+- The current default bundled JS CLI bypasses `cmd.exe` and is launched directly
+  with the current Node/Electron executable (see Bundled Pi CLI above).
 
 ## DSH 0.2.x API port
 
@@ -164,12 +208,12 @@ Upstream targeted **DSH 0.1.0-rc.7**. The 0.2.x line was ported to **DSH
 
 ## Attachments (images)
 
-`src/pi-agent.ts`, `src/rpc-client.ts`, `src/history.ts`, `src/factory.ts`
+`src/pi-agent.ts`, `src/rpc-client.ts` (the exported `src/history.ts` helper
+still accepts an optional `readImage` reader)
 
 Pi's RPC surface accepts an optional `images` array on `prompt` / `steer` /
-`follow_up`, and Pi v3 session files accept `image` content blocks — but the
-bridges never produced either, so a session running on the Pi loop silently lost
-every screenshot.
+`follow_up` — but the bridge never produced it, so a session running on the Pi
+loop silently lost every screenshot.
 
 - DSH stores an attached image as `{ type: 'image', attachment: ImageAttachmentRef }`,
   a durable reference whose bytes live in the mounted attachment service
@@ -181,14 +225,13 @@ every screenshot.
   steering) and sends them with the prompt; an image-only message gets an
   `[image attachment]` prompt so Pi still starts a run. `steer()` forwards
   images on the live `steer` command.
-- `buildPiSessionFile()` is now async and takes an optional `readImage` reader:
-  image blocks become Pi `image` blocks instead of being dropped, so resumed and
-  handed-off sessions keep their pictures. A user message that carries images
-  keeps its block array (pure text still uses the compact string form).
-- `PiAgentFactory` resolves the attachment service once and passes the reader to
-  the rebuild plus the logger to `PiAgent`. Profiles without
-  `@deepseek-ai/dsh-attachment` are unaffected (the service is optional and is
-  looked up structurally, with no new peer dependency).
+- `buildPiSessionFile()` remains exported for programmatic callers and still
+  accepts an optional `readImage` reader: image blocks become Pi `image` blocks
+  instead of being dropped. A user message that carries images keeps its block
+  array (pure text still uses the compact string form). The runtime factory no
+  longer calls it because Pi native sessions are authoritative.
+- Profiles without `@deepseek-ai/dsh-attachment` are unaffected (the service is
+  optional and is looked up structurally, with no new peer dependency).
 
 ## Verification
 
@@ -201,9 +244,9 @@ real event-sourced DSH `Session` (no DSH app):
   `assistant/message` → `turn/end`;
 - 3 attempt starts, 13 chunks, 3 committed ends;
 - `session.deriveMessages()` returns the expected user/assistant/tool sequence;
-- `buildPiSessionFile()` rebuilds 6 message entries and a fresh
-  `pi --session <file>` child answers questions about that earlier
-  conversation, so mid-session handoff and resume work.
+- Resume behavior (factory): a native `pi --session-id dsh-<id>` child is
+  opened; when DSH history exists the factory verifies the Pi session is
+  non-empty through `get_state` before attaching.
 
 ## Known limitations
 

@@ -1,15 +1,53 @@
 /**
- * Windows-friendly spawning of the `pi` CLI.
+ * Spawning the Pi CLI.
  *
- * On Windows `pi` is installed as a `.cmd` shim (`pi.cmd`). Node's `spawn`
- * cannot execute a `.cmd` without a shell: `spawn('pi')` fails with ENOENT
- * (CreateProcess only appends `.exe`) and `spawn('pi.cmd')` throws EINVAL.
+ * By default the CLI bundled with the plugin's `@earendil-works/pi-coding-agent`
+ * dependency is used, so no global `pi` install is needed. An explicit
+ * `piPath` (including a `.cmd` shim or absolute executable) still overrides it.
  *
- * Running the shim through `cmd.exe /d /s /c` with one verbatim command line
- * is the portable way to launch it. A bare command name (`pi`) is left
- * unquoted because cmd only applies PATHEXT lookup to an unquoted token; a
- * path with spaces/separators is quoted.
+ * On Windows, a bare command name or `.cmd` shim must be launched through
+ * `cmd.exe /d /s /c` because Node's `spawn` cannot execute a `.cmd` directly.
+ * The bundled `dist/bundle/cli.js` is launched with the current Node/Electron
+ * executable instead, avoiding both `cmd.exe` and PATH lookup.
  */
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+const PI_PACKAGE = '@earendil-works/pi-coding-agent';
+/** Resolve the CLI shipped inside the plugin's Pi package. */
+function bundledPiCliPath() {
+    let entry;
+    try {
+        entry = fileURLToPath(import.meta.resolve(PI_PACKAGE));
+    }
+    catch (error) {
+        throw new Error(`cannot resolve bundled ${PI_PACKAGE}; install the plugin's dependencies (npm install) or set piPath explicitly: ${String(error)}`);
+    }
+    const packageRoot = resolve(dirname(entry), '..');
+    let manifest;
+    try {
+        manifest = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'));
+    }
+    catch (error) {
+        throw new Error(`cannot read bundled Pi manifest at ${packageRoot}: ${String(error)}`);
+    }
+    const bin = typeof manifest.bin === 'string' ? manifest.bin : manifest.bin?.pi;
+    if (typeof bin !== 'string' || bin === '') {
+        throw new Error(`bundled ${PI_PACKAGE} manifest has no pi bin entry`);
+    }
+    const cliPath = isAbsolute(bin) ? bin : resolve(packageRoot, bin);
+    if (!existsSync(cliPath)) {
+        throw new Error(`bundled Pi CLI not found at ${cliPath}`);
+    }
+    return cliPath;
+}
+/** Explicit paths win; the old default `'pi'` and empty values mean bundled CLI. */
+export function resolvePiExecutable(piPath) {
+    const override = piPath?.trim();
+    if (override !== undefined && override !== '' && override !== 'pi')
+        return override;
+    return bundledPiCliPath();
+}
 /** Quote one argument for cmd.exe / the Windows C runtime. */
 function quoteForCmd(value) {
     // Escape embedded quotes and trailing backslashes per the Windows argv rules,
@@ -24,15 +62,24 @@ function quoteCommandToken(value) {
     return /^[A-Za-z0-9_.-]+$/.test(value) ? value : quoteForCmd(value);
 }
 export function piSpawnSpec(piPath, args) {
+    const executable = resolvePiExecutable(piPath);
+    if (/\.(?:mjs|cjs|js)$/i.test(executable)) {
+        return {
+            command: process.execPath,
+            args: [executable, ...args],
+            shell: false,
+            ...(process.versions.electron ? { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } } : {}),
+        };
+    }
     const isWindows = process.platform === 'win32';
-    const isNativeExe = /\.exe$/i.test(piPath);
+    const isNativeExe = /\.exe$/i.test(executable);
     if (!isWindows || isNativeExe)
-        return { command: piPath, args, shell: false };
+        return { command: executable, args, shell: false };
     // `.cmd`/`.bat` shims and bare names resolved through PATH (which can only
     // ever pick up `pi.cmd` on Windows) both need cmd.exe. Wrap the complete
     // inner command in one extra pair of quotes: `cmd /s /c` strips the first and
     // last quote, leaving the individual quoted tokens intact.
-    const inner = [quoteCommandToken(piPath), ...args.map(quoteForCmd)].join(' ');
+    const inner = [quoteCommandToken(executable), ...args.map(quoteForCmd)].join(' ');
     const commandLine = `"${inner}"`;
     return {
         command: process.env.ComSpec ?? 'cmd.exe',

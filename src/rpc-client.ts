@@ -50,7 +50,7 @@ export interface PiImageContent {
 }
 
 export interface PiRpcClientOptions {
-  /** Pi executable; defaults to `pi` resolved from PATH. */
+  /** Pi executable override; defaults to the plugin's bundled Pi CLI. */
   piPath?: string
   /** Working directory for the Pi agent session. */
   cwd: string
@@ -81,16 +81,15 @@ export class PiRpcClient {
   constructor(options: PiRpcClientOptions) {
     this.cwd = resolve(options.cwd)
     this.logger = options.logger
-    const piPath = options.piPath ?? 'pi'
     // A stable Pi session id is owned by Pi's native session store; without
     // one (standalone tests) the child runs ephemeral.
     const args = options.sessionId !== undefined
       ? ['--mode', 'rpc', '--session-id', options.sessionId]
       : ['--mode', 'rpc', '--no-session']
-    const spec = piSpawnSpec(piPath, args)
+    const spec = piSpawnSpec(options.piPath, args)
     this.proc = spawn(spec.command, spec.args, {
       cwd: this.cwd,
-      env: process.env,
+      env: spec.env ?? process.env,
       stdio: ['pipe', 'pipe', 'pipe'],
       shell: spec.shell,
       ...(spec.windowsVerbatimArguments === undefined ? {} : { windowsVerbatimArguments: spec.windowsVerbatimArguments }),

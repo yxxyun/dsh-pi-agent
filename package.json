@@ -81,5 +81,8 @@
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.10.0"
   }
 }

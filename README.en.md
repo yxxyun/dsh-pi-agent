@@ -1,13 +1,13 @@
 # dsh-pi-agent
 
-[Русский](README.md) | [中文](README.zh.md) | **English**
+**English** | [中文](README.md)
 
 > **This is a port.** The original plugin by [@Micheleww](https://github.com/Micheleww)
 > ([Micheleww/dsh-pi-agent](https://github.com/Micheleww/dsh-pi-agent)) targeted DSH
 > 0.1.0-rc.7. This repository is that plugin ported to **DSH 0.3.0-rc.2**, with
 > mode-aware preset routing, a Windows launch fix, durable inbox/persistence
-> wiring, and `dist/` committed so a `git` install works out of the box. See
-> [CHANGES.md](CHANGES.md) for the full diff summary.
+> wiring, stable native Pi sessions, and `dist/` committed so a `git` install
+> works out of the box. See [CHANGES.md](CHANGES.md) for the full diff summary.
 
 Run the [Pi coding agent](https://github.com/earendil-works/pi) ([`@earendil-works/pi-coding-agent`](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)) as the agent loop inside [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) ([`@deepseek-ai/dsh`](https://www.npmjs.com/package/@deepseek-ai/dsh)): a DSH `Agent` plugin that drives a headless `pi --mode rpc` child process, so DSH's frontend — session log, hooks, presets, web UI — works unchanged.
 
@@ -54,15 +54,16 @@ It also makes a clean A/B experiment: same frontend, same session format, switch
 | Session persistence | Pi's native session is the context source of truth (Pi-side extensions such as Magic Context manage it); DSH's event log mirrors the conversation for the UI and recovery. The stable `dsh-<dsh-session-id>` opens the same Pi session on resume |
 | Approval / permissions | Pi's local-trust model applies — Pi tool calls do not pass through DSH's approval chain |
 | Fallback | Disable the `pi` preset/plugin entry and DSH's own `dsh-agent-loop` becomes active again immediately |
-| Attachments | Pasted screenshots and tool-produced images reach Pi as real pixels: `image` blocks are read back through DSH's attachment service (`ctx.attachments.readImage`) and sent as base64 `images` parts on `prompt`/`steer` |
+| Attachments | Images in user messages (such as pasted screenshots) reach Pi as real pixels: `image` blocks are read back through DSH's attachment service (`ctx.attachments.readImage`) and sent as base64 `images` parts on `prompt`/`steer`; `offloaded` images are skipped per DSH's decision, and unreadable images are logged and skipped |
 
 ## Native Pi sessions
 
-The Pi child owns the conversation history. On create/resume the plugin derives the same stable `dsh-<dsh-session-id>` and runs `pi --mode rpc --session-id ...`; Pi opens its native session in the current directory's session store, or creates it on first use. Resume is a lookup of that native session, not a rebuild.
+The Pi child owns the conversation history. On create/resume the plugin derives the same stable `dsh-<dsh-session-id>` and runs `pi --mode rpc --session-id ...`; Pi opens its native session in the current directory's session store, or creates it on first use. Resume is a lookup of that native session, not a rebuild. The id is derived as `dsh-` plus the sanitized DSH session id (characters outside `A-Za-z0-9._-` become `_`, leading/trailing non-alphanumeric characters are trimmed, and an empty result falls back to `session`).
 
 - DSH's event log is a mirror for the DSH UI and recovery; it is not the context source and is not replayed into Pi.
 - Pi-side context managers (such as `@cortexkit/pi-magic-context`) see the same stable Pi session id across DSH restarts.
 - DSH sessions created by earlier plugin versions, which rebuilt files under `~/.dsh/pi-sessions/`, are not migrated; start a new **PI 模式** session.
+- If the DSH event log already contains conversation events but the matching native Pi session is absent or empty, create/resume refuses to attach and reports an error (verified through `get_state` / `messageCount`) instead of replaying DSH history into Pi.
 - The same DSH session id and working directory are required to resolve the same Pi session.
 
 ```
@@ -82,7 +83,7 @@ Separate config from the main loop: the provider plugin is its own profile row, 
       name: 'dsh-pi-agent/subagent'
       config:
         providerName: pi
-        piPath: 'pi'                  # defaults to PATH lookup
+        # piPath: '/path/to/pi'        # optional; defaults to the bundled Pi CLI
         model: 'provider/model'      # omit for pi's configured default
         timeoutMs: 600000
 
@@ -99,8 +100,8 @@ Each delegation spawns a fresh `pi -p <task>` in the parent session's working di
 
 ## Requirements
 
-- Node.js ≥ 20
-- [`pi`](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) (`npm i -g @earendil-works/pi-coding-agent`) on `PATH` (or pass `piPath`)
+- Node.js ≥ 22.19.0 (required by Pi 1.10.0; the DSH desktop app's Electron Node 24.22.3 can run the bundled Pi CLI)
+- No separate `pi` install needed: the plugin depends on `@earendil-works/pi-coding-agent@1.10.0` and uses its bundled CLI (`dist/bundle/cli.js`) by default
 - [DSH](https://www.npmjs.com/package/@deepseek-ai/dsh) **0.3.x** (`@deepseek-ai/cordis` 4.2, `dsh-agent`, `dsh-llm`, `dsh-session`, `dsh-session-data`, `dsh-scope`, `dsh-subagent`, `dsh-session-persistence` 0.3.x) with a profile exposing `sessions`, `sessionData`, `agents` (the standard frontend assembly)
 - Peer deps: `@deepseek-ai/cordis`, `@deepseek-ai/dsh-agent`, `@deepseek-ai/dsh-llm`, `@deepseek-ai/dsh-scope`, `@deepseek-ai/dsh-session`, `@deepseek-ai/dsh-session-data`
 
@@ -114,7 +115,9 @@ handles, `AgentFactory` gained `createFromData`, and the `agentPresets` registry
 drives mode selection).
 
 The package ships a `dsh.bundle` manifest (`cordis.patch.yml` at its root) and a
-prebuilt `dist/`, so an install needs no profile edit and no local build:
+prebuilt `dist/`; the Pi CLI is installed with the package as the
+`@earendil-works/pi-coding-agent` dependency, so an install needs no global
+`pi`, no profile edit, and no local build:
 
 ```bash
 dsh plugin --profile <name> add github:sozercaniekosmosa/dsh-pi-agent
@@ -127,13 +130,16 @@ preset to the picker. If the profile already carries a manual `- insert:` block
 for `pi-agent` in its own `cordis.patch.yml`, delete it first — two inserts
 would mount two Pi factories.
 
+If the dependency is missing and no `piPath` is set, startup reports an error
+asking you to run `npm install` or set `piPath` explicitly.
+
 Pin a commit when you want a fixed snapshot rather than `main`'s head:
 `github:sozercaniekosmosa/dsh-pi-agent#<sha>`.
 
 Building from source is only needed for development:
 
 ```bash
-npm install                 # devDependencies are the DSH 0.3.x type packages
+npm install                 # installs the runtime Pi package and DSH 0.3.x type packages
 npm run build               # -> dist/ (committed, so this is a refresh)
 npm pack                    # -> dsh-pi-agent-<version>.tgz
 ```
@@ -156,7 +162,6 @@ on):
     - id: pi-agent
       name: dsh-pi-agent
       config:
-        piPath: 'pi'
         cwd: '/path/to/project'
         debug: true
         # presetId: 'pi'
@@ -176,7 +181,6 @@ on):
       name: dsh-pi-agent
       config:
         modeAware: false
-        piPath: 'pi'
 ```
 
 Rollback is the inverse: drop the `pi-agent` insert (and the `agent-loop`
@@ -184,11 +188,12 @@ disable, if any), then reload — the native loop registers again.
 
 ### Windows
 
-`pi` is installed as a `pi.cmd` shim. Node cannot `spawn` a `.cmd` directly
-(`ENOENT` / `EINVAL`), so the plugin launches it through `cmd.exe /d /s /c`
-with one properly quoted command line (`src/spawn-pi.ts`). A bare `piPath: 'pi'`
-stays unquoted so cmd resolves `pi.cmd` through `PATHEXT`; an absolute path
-(e.g. `C:/Users/<you>/.pi/agent/bin/pi.cmd`) is quoted as one token.
+By default the plugin starts the bundled
+`node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js` with the
+current Node or DSH Electron in Node mode, without `cmd.exe` or PATH lookup.
+Only an explicit non-JS executable override (such as a `.cmd` shim or a global
+`pi.cmd`) uses the previous `cmd.exe /d /s /c` logic; the old `piPath: 'pi'`
+also falls back to the bundled CLI (`src/spawn-pi.ts`).
 
 ### Diagnostics
 
@@ -207,7 +212,7 @@ Mount in the profile patch layer (`cordis.patch.yml`):
     - id: pi-agent
       name: 'dsh-pi-agent'
       config:
-        piPath: 'pi'                      # or an absolute path
+        # piPath: '/absolute/path/to/pi'  # optional override for the bundled Pi CLI
         cwd: '/path/to/your/project'      # fallback working directory
         model: 'anthropic/claude-sonnet-4-5'  # provider/model route
         presetId: 'pi'
@@ -222,7 +227,6 @@ Mount in the profile patch layer (`cordis.patch.yml`):
 #       name: 'dsh-pi-agent'
 #       config:
 #         modeAware: false
-#         piPath: 'pi'
 
 # Disable just the plugin: disable the pi-agent row (and re-enable agent-loop
 # if you had disabled it for legacy mode).
@@ -232,7 +236,7 @@ Mount in the profile patch layer (`cordis.patch.yml`):
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
-| `piPath` | `string` | `'pi'` | Pi executable; resolved from `PATH` |
+| `piPath` | `string` | bundled Pi CLI | Override the Pi executable; defaults to the plugin dependency's bundled CLI, and `'pi'` also falls back to the bundled CLI |
 | `cwd` | `string` | `process.cwd()` | Fallback working directory for Pi sessions (a session's own workspace `cwd` wins) |
 | `model` | `string` | — | Pi model route (`provider/model`); a session's own model selection wins |
 | `debug` | `boolean` | `false` | Append protocol diagnostics to `<os tmpdir>/dsh-pi-agent.log` |
@@ -246,7 +250,7 @@ Mount in the profile patch layer (`cordis.patch.yml`):
 
 ## Debugging
 
-Set `debug: true` (or mount with a `logger`): every RPC command, event, child-process exit, and factory lifecycle step is appended to `<os tmpdir>/dsh-pi-agent.log`. Pi's own stderr is forwarded into the same log.
+Set `debug: true`: every RPC command, event, child-process exit, and factory lifecycle step is appended to `<os tmpdir>/dsh-pi-agent.log`. Pi's own stderr is forwarded into the same log.
 
 ## License
 

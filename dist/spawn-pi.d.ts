@@ -1,19 +1,23 @@
 /**
- * Windows-friendly spawning of the `pi` CLI.
+ * Spawning the Pi CLI.
  *
- * On Windows `pi` is installed as a `.cmd` shim (`pi.cmd`). Node's `spawn`
- * cannot execute a `.cmd` without a shell: `spawn('pi')` fails with ENOENT
- * (CreateProcess only appends `.exe`) and `spawn('pi.cmd')` throws EINVAL.
+ * By default the CLI bundled with the plugin's `@earendil-works/pi-coding-agent`
+ * dependency is used, so no global `pi` install is needed. An explicit
+ * `piPath` (including a `.cmd` shim or absolute executable) still overrides it.
  *
- * Running the shim through `cmd.exe /d /s /c` with one verbatim command line
- * is the portable way to launch it. A bare command name (`pi`) is left
- * unquoted because cmd only applies PATHEXT lookup to an unquoted token; a
- * path with spaces/separators is quoted.
+ * On Windows, a bare command name or `.cmd` shim must be launched through
+ * `cmd.exe /d /s /c` because Node's `spawn` cannot execute a `.cmd` directly.
+ * The bundled `dist/bundle/cli.js` is launched with the current Node/Electron
+ * executable instead, avoiding both `cmd.exe` and PATH lookup.
  */
 export interface PiSpawnSpec {
     command: string;
     args: string[];
     shell: boolean;
     windowsVerbatimArguments?: boolean;
+    /** Extra environment for the child (currently Electron-as-Node for bundled JS). */
+    env?: NodeJS.ProcessEnv;
 }
-export declare function piSpawnSpec(piPath: string, args: string[]): PiSpawnSpec;
+/** Explicit paths win; the old default `'pi'` and empty values mean bundled CLI. */
+export declare function resolvePiExecutable(piPath?: string): string;
+export declare function piSpawnSpec(piPath: string | undefined, args: string[]): PiSpawnSpec;

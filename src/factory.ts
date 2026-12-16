@@ -49,7 +49,7 @@ function hasConversationHistory(session: Session): boolean {
 }
 
 export interface PiFactoryOptions {
-  /** Absolute path to the Pi executable (defaults to `pi` on PATH). */
+  /** Pi executable override (defaults to the plugin's bundled Pi CLI). */
   piPath?: string
   /** Working directory for Pi sessions (defaults to process.cwd()). */
   cwd: string

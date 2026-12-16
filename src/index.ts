@@ -20,7 +20,7 @@
  *     - id: pi-agent
  *       name: 'dsh-pi-agent'
  *       config:
- *         piPath: 'pi'                      # or an absolute path
+ *         # piPath: '/absolute/path/to/pi'  # optional override
  *         cwd: '/path/to/your/project'
  *         model: 'provider/model'           # e.g. anthropic/claude-sonnet-4-5
  *         # presetName: 'PI 模式'            # roster label
@@ -63,7 +63,7 @@ export const name = 'pi-agent'
 export const inject = ['sessions', 'agents', 'sessionData']
 
 export interface Config {
-  /** Pi executable; defaults to `pi` on PATH. */
+  /** Pi executable override; defaults to the plugin's bundled Pi CLI. */
   piPath?: string
   /** Working directory for Pi sessions. Defaults to process.cwd(). */
   cwd?: string

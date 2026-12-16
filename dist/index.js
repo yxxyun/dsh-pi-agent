@@ -20,7 +20,7 @@
  *     - id: pi-agent
  *       name: 'dsh-pi-agent'
  *       config:
- *         piPath: 'pi'                      # or an absolute path
+ *         # piPath: '/absolute/path/to/pi'  # optional override
  *         cwd: '/path/to/your/project'
  *         model: 'provider/model'           # e.g. anthropic/claude-sonnet-4-5
  *         # presetName: 'PI 模式'            # roster label

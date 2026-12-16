@@ -1,29 +1,22 @@
 /**
- * History handoff — bridge a DSH session's durable event log into a Pi
- * session file.
+ * History handoff helper — convert a DSH session's durable event log into a
+ * Pi v3 session file.
  *
- * The Pi child processes we spawn (`pi --mode rpc`) normally start with an
- * empty context: the bridge translates new turns as they arrive, but nothing
- * tells the child what happened BEFORE it took over. That is fine for a
- * session born under Pi, and it is the gap this module closes for
- * mid-session handoff: a session that already ran turns under DSH's own
- * loop (or under an earlier Pi child) is rebuilt as a Pi v3 session file, so
- * the new child resumes with the full conversation in its context window.
+ * This module is kept as a standalone, exported helper for programmatic
+ * callers and tools. The runtime factory no longer calls it: `PiAgentFactory`
+ * now launches Pi with a stable `--session-id` so Pi owns its native session
+ * store and context, while DSH's event log is only a mirror for the DSH UI
+ * and is not replayed into Pi.
  *
- * DSH is the durable source of truth. Every turn — DSH-native or Pi-driven —
- * lands in the session's event log (`user/message`, `assistant/message`,
- * `tool/call`, `tool/result`). Each `create`/`resume` rebuilds the Pi file
- * from that log, so the child always sees the complete history regardless of
- * which engine produced any given turn.
- *
- * Pi session files are JSONL, one entry per line:
+ * For callers that do rebuild a session file, every DSH turn (`user/message`,
+ * `assistant/message`, `tool/call`, `tool/result`) is converted into Pi v3
+ * JSONL entries. Pi session files are JSONL, one entry per line:
  *
  *   {"type":"session","version":3,"id":"uuid","timestamp":"…","cwd":"…"}
  *   {"type":"message","id":"a1b2c3d4","parentId":null,"timestamp":"…","message":{…}}
  *
- * The v3 shape is what `pi --session <file>` loads natively (auto-migrated to
- * the current internal version on open). DSH message blocks map to Pi blocks
- * as follows:
+ * The v3 shape is what Pi session files use (auto-migrated to the current
+ * internal version on open). DSH message blocks map to Pi blocks as follows:
  *
  *   dsh text          → pi text
  *   dsh reasoning     → pi thinking

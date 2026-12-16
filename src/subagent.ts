@@ -52,7 +52,7 @@ export const inject = ['subagents']
 export interface Config {
   /** Provider name on `ctx.subagents` (default `pi`). Must be unique per mounted instance. */
   providerName?: string
-  /** Pi executable (default `pi`, resolved from PATH; or an absolute path). */
+  /** Pi executable override; defaults to the plugin's bundled Pi CLI. */
   piPath?: string
   /** Pi model route (`provider/model`). Omit for pi's configured default. */
   model?: string
@@ -162,7 +162,7 @@ class PiSubagentProvider implements SubagentProvider {
       const spec = piSpawnSpec(this.config.piPath, args)
       const child = spawn(spec.command, spec.args, {
         cwd,
-        env: process.env,
+        env: spec.env ?? process.env,
         stdio: ['ignore', 'pipe', 'pipe'],
         signal,
         shell: spec.shell,
@@ -203,7 +203,7 @@ export function apply(ctx: Context, config: Config): void {
   }
   const provider = new PiSubagentProvider(providerName, ctx, {
     ...config,
-    piPath: config.piPath === undefined || config.piPath === '' ? 'pi' : config.piPath,
+    piPath: config.piPath ?? '',
     timeoutMs,
   })
   ctx.effect(() => {

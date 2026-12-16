@@ -22,8 +22,7 @@
     - id: pi-agent
       name: 'dsh-pi-agent'
       config:
-        # Windows installs `pi` as a .cmd shim; the plugin spawns it via cmd.exe.
-        piPath: 'pi'
+        # Pi CLI is bundled with the plugin dependency; omit piPath unless overriding.
         # presetId: 'pi'
         # presetName: 'PI 模式'
         # presetOrder: 5

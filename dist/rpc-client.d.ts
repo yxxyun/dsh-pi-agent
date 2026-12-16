@@ -39,7 +39,7 @@ export interface PiImageContent {
     mimeType: string;
 }
 export interface PiRpcClientOptions {
-    /** Pi executable; defaults to `pi` resolved from PATH. */
+    /** Pi executable override; defaults to the plugin's bundled Pi CLI. */
     piPath?: string;
     /** Working directory for the Pi agent session. */
     cwd: string;

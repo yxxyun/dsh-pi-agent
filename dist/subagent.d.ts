@@ -37,7 +37,7 @@ export declare const inject: string[];
 export interface Config {
     /** Provider name on `ctx.subagents` (default `pi`). Must be unique per mounted instance. */
     providerName?: string;
-    /** Pi executable (default `pi`, resolved from PATH; or an absolute path). */
+    /** Pi executable override; defaults to the plugin's bundled Pi CLI. */
     piPath?: string;
     /** Pi model route (`provider/model`). Omit for pi's configured default. */
     model?: string;
