@@ -46,12 +46,11 @@ export interface PiRpcClientOptions {
     /** Initial model route (`provider/model`), e.g. `anthropic/claude-sonnet-4-5`. */
     model?: string;
     /**
-     * Pi session file (v3 JSONL) to load at startup. When provided, the child
-     * resumes that conversation — full history in its context window — instead
-     * of starting ephemeral (`--no-session`). Used by the mid-session handoff
-     * bridge (see history.ts).
+     * Stable Pi-native session id. Pi opens the existing session for this id in
+     * the current directory, or creates one when absent, and owns its storage
+     * and context management from then on.
      */
-    sessionFile?: string;
+    sessionId?: string;
     /** Abort signal that kills the child process. */
     signal?: AbortSignal;
     /** Log sink for protocol diagnostics. */

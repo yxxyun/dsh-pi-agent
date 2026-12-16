@@ -27,14 +27,14 @@ the Pi child. Sessions in Standard / PTC / Minimal / Creator keep DSH's native
 ```
 DSH frontend (sessions, hooks, presets, SQLite persistence, web UI)
         │
-dsh-pi-agent  (this plugin: AgentFactory + event translation + history handoff)
+dsh-pi-agent  (this plugin: AgentFactory + event translation + stable session mapping)
         │  spawn + JSONL over stdio
         │  commands: set_model / prompt / steer / abort
         ▼
-pi --mode rpc --session <rebuilt-history>   (the Pi agent loop, untouched)
+pi --mode rpc --session-id dsh-<dsh-session-id>   (the Pi agent loop, untouched)
 ```
 
-On every create/resume the plugin rebuilds a Pi session file from DSH's durable event log and launches the child with `--session`, so the child's context window already holds the full conversation — including turns that ran under DSH's own loop before the switch (see [Mid-session handoff](#mid-session-handoff)).
+The plugin keeps no Pi history copy. It derives a stable Pi session id from the DSH session id and starts the child with `--session-id`, so Pi creates its native session on first use and reopens the same file and Pi-side state (including Pi Magic Context data) on every resume. DSH still records translated events for its own UI and recovery, but never replays them into Pi (see [Native Pi sessions](#native-pi-sessions)).
 
 ## Why
 
@@ -51,25 +51,24 @@ It also makes a clean A/B experiment: same frontend, same session format, switch
 | System prompt / tools / context | **Untouched** — identical to running `pi` in the same directory (context files like `AGENTS.md` are loaded by Pi itself) |
 | Model routing | `set_model` per session; a delegated subagent's requested model wins over the factory default |
 | Steering | DSH `send(..., 'next-turn' \| 'next-step')` maps to Pi's `steer` — inject instructions mid-run |
-| Session persistence | DSH's session events remain the durable source of truth; a Pi session file is rebuilt from them on every create/resume so the child starts with full history |
+| Session persistence | Pi's native session is the context source of truth (Pi-side extensions such as Magic Context manage it); DSH's event log mirrors the conversation for the UI and recovery. The stable `dsh-<dsh-session-id>` opens the same Pi session on resume |
 | Approval / permissions | Pi's local-trust model applies — Pi tool calls do not pass through DSH's approval chain |
 | Fallback | Disable the `pi` preset/plugin entry and DSH's own `dsh-agent-loop` becomes active again immediately |
-| Attachments | Pasted screenshots and tool-produced images reach Pi as real pixels: `image` blocks are read back through DSH's attachment service (`ctx.attachments.readImage`) and sent as base64 `images` parts on `prompt`/`steer`, and converted to `image` blocks when a session file is rebuilt |
+| Attachments | Pasted screenshots and tool-produced images reach Pi as real pixels: `image` blocks are read back through DSH's attachment service (`ctx.attachments.readImage`) and sent as base64 `images` parts on `prompt`/`steer` |
 
-## Mid-session handoff
+## Native Pi sessions
 
-A session does not have to be born under Pi to be driven by it. If a session already ran turns under DSH's own loop (or under an earlier Pi child), resuming it through this plugin picks the conversation up where it left off: DSH's event log (`user/message`, `assistant/message`, `tool/call`, `tool/result`) is converted into a Pi session file and the new child loads it with `--session`, so the full history — earlier DSH-native turns included — lands in its context window.
+The Pi child owns the conversation history. On create/resume the plugin derives the same stable `dsh-<dsh-session-id>` and runs `pi --mode rpc --session-id ...`; Pi opens its native session in the current directory's session store, or creates it on first use. Resume is a lookup of that native session, not a rebuild.
 
-- DSH remains the single source of truth; the Pi file is a rebuilt snapshot, regenerated on every create/resume (no drift, no duplication).
-- DSH message blocks map natively: `text` → `text`, `reasoning` → `thinking`, `tool-call` → `toolCall` (arguments re-parsed), `tool/result` → `toolResult` (tool name recovered from the call log), `image` → `image` (bytes read back through the mounted attachment service, see below).
-- Session files land under `~/.dsh/pi-sessions/<session-id>.jsonl` for audit.
+- DSH's event log is a mirror for the DSH UI and recovery; it is not the context source and is not replayed into Pi.
+- Pi-side context managers (such as `@cortexkit/pi-magic-context`) see the same stable Pi session id across DSH restarts.
+- DSH sessions created by earlier plugin versions, which rebuilt files under `~/.dsh/pi-sessions/`, are not migrated; start a new **PI 模式** session.
+- The same DSH session id and working directory are required to resolve the same Pi session.
 
 ```
-DSH standard mode:   turn 1 ── turn 2 ── turn 3        (native loop)
-                                        │
-            resume via this plugin ─────┘  rebuild Pi session from DSH log
-                                        ▼
-pi mode:              [history loaded] ── turn 4 ── …  (Pi loop, full context)
+first create:        Pi creates native session dsh-<id>
+resume:              Pi opens the same native session dsh-<id>
+                     └─ Pi context + Pi Magic Context state preserved
 ```
 
 ## Subagents on Pi
@@ -193,8 +192,7 @@ stays unquoted so cmd resolves `pi.cmd` through `PATHEXT`; an absolute path
 
 ### Diagnostics
 
-With `debug: true` every RPC command/event, the factory lifecycle, and the
-rebuilt-history summary are appended to `<os tmpdir>/dsh-pi-agent.log`
+With `debug: true` every RPC command/event and the factory lifecycle are appended to `<os tmpdir>/dsh-pi-agent.log`
 (`%TEMP%\dsh-pi-agent.log` on Windows) and mirrored to stderr.
 
 Related: the [pi ecosystem](https://github.com/earendil-works/pi) also has [pi-gui](https://github.com/minghinmatthewlam/pi-gui), [pi-hosts](https://github.com/hunvreus/pi-hosts), [pi-zentui](https://www.npmjs.com/package/pi-zentui); DSH natively bridges [Claude Code](https://www.npmjs.com/package/@deepseek-ai/dsh-subagent-claude-code) and [Codex](https://www.npmjs.com/package/@deepseek-ai/dsh-subagent-codex) as subagent engines — dsh-pi-agent adds **pi** as an engine and loop option the same way.

@@ -22,14 +22,14 @@
 ```
 DSH 前端（会话、hooks、预设、SQLite 持久化、Web UI）
         │
-dsh-pi-agent（本插件：AgentFactory + 事件翻译 + 历史衔接）
+dsh-pi-agent（本插件：AgentFactory + 事件翻译 + 稳定会话关联）
         │  spawn 子进程 + stdio 上的 JSONL 协议
         │  命令：set_model / prompt / steer / abort
         ▼
-pi --mode rpc --session <重建的历史>（原汁原味的 Pi agent loop）
+pi --mode rpc --session-id dsh-<dsh-session-id>（原汁原味的 Pi agent loop）
 ```
 
-每次 create/resume 时，插件都会从 DSH 的持久化事件日志重建 Pi 会话文件并用 `--session` 启动子进程——新子进程的上下文窗口里已经装着完整对话，包括切换前在 DSH 原生 loop 下跑的轮次（见[中途衔接](#中途衔接)）。
+插件不保存 Pi 历史副本。它从 DSH 会话 id 派生稳定的 Pi session id，并用 `--session-id` 启动子进程；Pi 首次使用时创建原生会话，之后每次 resume 打开同一个会话文件及 Pi 侧状态（包括 Pi Magic Context 数据）。DSH 仍记录翻译后的事件用于自己的 UI 和恢复，但不会再把这些事件回灌给 Pi（见[原生 Pi 会话](#原生-pi-会话)）。
 
 ## 为什么
 
@@ -46,25 +46,24 @@ Pi 是一个极简 harness：~300 token 的系统提示词、四个工具（`rea
 | 系统提示词 / 工具 / 上下文 | **原封不动**——与在同一目录运行 `pi` 完全一致（`AGENTS.md` 等上下文文件由 Pi 自行加载） |
 | 模型路由 | 每会话 `set_model`；被委派的子代理请求的模型优先于工厂默认值 |
 | 转向（steering） | DSH 的 `send(..., 'next-turn' \| 'next-step')` 映射为 Pi 的 `steer`——可在运行中途插入指令 |
-| 会话持久化 | DSH 的会话事件始终是持久化的唯一事实源；每次 create/resume 都从它重建 Pi 会话文件，子进程启动即带完整历史 |
+| 会话持久化 | Pi 原生会话是上下文唯一事实源（由 Pi 侧扩展如 Magic Context 管理）；DSH 事件日志仅作 UI/恢复镜像。稳定的 `dsh-<dsh-session-id>` 在 resume 时打开同一个 Pi 会话 |
 | 审批 / 权限 | 适用 Pi 的本地信任模型——Pi 的工具调用不经过 DSH 的审批链 |
 | 回退 | 禁用 `pi` 预设/插件条目，DSH 自己的 `dsh-agent-loop` 立即恢复生效 |
-| 附件 | 粘贴的截图和工具生成的图片以真实像素送达 Pi：`image` 块通过 DSH 的附件服务（`ctx.attachments.readImage`）读回，作为 base64 `images` 部分随 `prompt`/`steer` 发送，并在重建会话文件时转换为 `image` 块 |
+| 附件 | 粘贴的截图和工具生成的图片以真实像素送达 Pi：`image` 块通过 DSH 的附件服务（`ctx.attachments.readImage`）读回，作为 base64 `images` 部分随 `prompt`/`steer` 发送 |
 
-## 中途衔接
+## 原生 Pi 会话
 
-会话不一定要“出生在 Pi 下”才能被 Pi 驱动。如果某个会话已经在 DSH 原生 loop 下跑了几轮（或在一个更早的 Pi 子进程下跑过），通过本插件恢复它就能无缝续接：DSH 的事件日志（`user/message`、`assistant/message`、`tool/call`、`tool/result`）会被转换成 Pi 会话文件，新子进程用 `--session` 加载它——完整历史（包括切换前 DSH 原生轮的对话）直接进入上下文窗口。
+Pi 子进程拥有对话历史。create/resume 时插件派生同一个稳定的 `dsh-<dsh-session-id>`，并运行 `pi --mode rpc --session-id ...`；Pi 在当前目录的会话存储中打开原生会话，不存在时首次创建。resume 只是按 id 打开原生会话，不再重建文件。
 
-- DSH 始终是唯一事实源；Pi 文件只是重建的快照，每次 create/resume 重新生成（无漂移、无重复）。
-- DSH 消息块原生映射：`text` → `text`、`reasoning` → `thinking`、`tool-call` → `toolCall`（arguments 重新解析）、`tool/result` → `toolResult`（工具名从调用日志恢复）、`image` → `image`（字节通过挂载的附件服务读回，见下文）。
-- 会话文件落在 `~/.dsh/pi-sessions/<session-id>.jsonl`，便于审计。
+- DSH 事件日志仅作为 DSH UI 和恢复的镜像，不是上下文事实源，也不再回灌给 Pi。
+- Pi 侧上下文管理（如 `@cortexkit/pi-magic-context`）在 DSH 重启后看到的是同一个稳定 Pi session id。
+- 旧版插件创建的 DSH 会话（文件在 `~/.dsh/pi-sessions/` 下重建）不迁移；请新建 **PI 模式** 会话。
+- 必须是同一个 DSH 会话 id 和同一个工作目录，才能解析到同一个 Pi 会话。
 
 ```
-DSH 标准模式：  第 1 轮 ── 第 2 轮 ── 第 3 轮        （原生 loop）
-                                    │
-        通过本插件 resume ─────────┘  从 DSH 日志重建 Pi 会话
-                                    ▼
-Pi 模式：         [历史已加载] ── 第 4 轮 ── …  （Pi loop，完整上下文）
+首次 create：        Pi 创建原生会话 dsh-<id>
+resume：             Pi 打开同一个原生会话 dsh-<id>
+                    └─ Pi 上下文 + Pi Magic Context 状态保留
 ```
 
 ## Subagent 也走 Pi
@@ -185,7 +184,7 @@ dsh plugin --profile <name> add "file:/absolute/path/dsh-pi-agent-0.3.0.tgz"
 
 ### 诊断
 
-设置 `debug: true` 时，每条 RPC 命令/事件、工厂生命周期和重建历史摘要都会追加到
+设置 `debug: true` 时，每条 RPC 命令/事件和工厂生命周期都会追加到
 `<os tmpdir>/dsh-pi-agent.log`（Windows 上是 `%TEMP%\dsh-pi-agent.log`），并同时
 镜像到 stderr。
 

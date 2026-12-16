@@ -10,11 +10,27 @@
  * ordered boundary the default loop uses (`session/created`, `agent/created`),
  * so DSH's frontend, hooks, and session log work unchanged.
  */
-import { join } from 'node:path';
-import { homedir } from 'node:os';
-import { buildPiSessionFile } from "./history.js";
 import { PiAgent } from "./pi-agent.js";
 import { PiRpcClient } from "./rpc-client.js";
+/** Derive a Pi-native, stable session id from the DSH session id. */
+function piSessionIdFor(id) {
+    const sanitized = String(id)
+        .replace(/[^A-Za-z0-9._-]/g, '_')
+        .replace(/^[^A-Za-z0-9]+/, '')
+        .replace(/[^A-Za-z0-9]+$/, '');
+    return `dsh-${sanitized === '' ? 'session' : sanitized}`;
+}
+/** Whether the DSH log already contains conversation events that Pi must own. */
+function hasConversationHistory(session) {
+    for (const event of session.snapshotEvents()) {
+        if (event.type === 'user/message'
+            || event.type === 'assistant/message'
+            || event.type === 'tool/call'
+            || event.type === 'tool/result')
+            return true;
+    }
+    return false;
+}
 export class PiAgentFactory {
     options;
     registryCtx;
@@ -108,29 +124,6 @@ export class PiAgentFactory {
             throw error;
         }
     }
-    /**
-     * Resolve a reader for durable image attachments from the host's attachment
-     * service. The service (`@deepseek-ai/dsh-attachment`) is optional host
-     * middleware, so it is looked up structurally instead of being declared as a
-     * peer dependency: a profile without it simply keeps the ref-only history.
-     * @returns the reader, or undefined when no attachment service is mounted.
-     */
-    attachmentReader() {
-        const service = (() => {
-            try {
-                return this.registryCtx.get('attachments');
-            }
-            catch {
-                return undefined;
-            }
-        })();
-        if (service === undefined || service === null)
-            return undefined;
-        return async (ref) => {
-            const stored = await service.readImage(ref);
-            return { data: stored.data, mediaType: stored.ref?.mediaType };
-        };
-    }
     /** Mint the Pi RPC child, build the scoped PiAgent, and publish the pair. */
     async assembleAndPublish(ownerCtx, source, id, session, cwd, agentOptions, signal, setup, data) {
         ownerCtx.fiber.assertActive();
@@ -161,26 +154,40 @@ export class PiAgentFactory {
             }
         }
         const modelRoute = provider !== '' && modelId !== '' ? `${provider}/${modelId}` : undefined;
-        // Rebuild the Pi session from DSH's durable log: the child inherits the
-        // complete conversation (DSH-native turns and earlier Pi turns alike), so
-        // a session handed off mid-stream continues with full context. Images are
-        // durable attachment refs in that log, so the rebuild resolves them back to
-        // bytes through the mounted attachment service when the profile has one.
-        const attachments = this.attachmentReader();
-        const sessionFile = await buildPiSessionFile({
-            session,
-            cwd,
-            filePath: join(homedir(), '.dsh', 'pi-sessions', `${String(id).replace(/[^\w-]/g, '_')}.jsonl`),
-            logger: this.options.logger,
-            ...(attachments === undefined ? {} : { readImage: attachments }),
-        });
+        // The Pi native session is the context authority. Its stable id ties the
+        // DSH session to the same Pi session across DSH restarts; DSH only mirrors
+        // Pi's events for its own UI and never rewrites Pi's session file.
+        const piSessionId = piSessionIdFor(id);
+        this.options.trace?.(`pi session id=${piSessionId}`);
         const rpc = new PiRpcClient({
             cwd,
             model: modelRoute,
             piPath: this.options.piPath,
-            sessionFile,
+            sessionId: piSessionId,
             logger: this.options.logger,
         });
+        if (hasConversationHistory(session)) {
+            try {
+                const response = await rpc.send({ type: 'get_state' });
+                const state = response.success
+                    ? response.data
+                    : undefined;
+                const messageCount = typeof state?.messageCount === 'number' ? state.messageCount : undefined;
+                if (messageCount === undefined) {
+                    throw new Error(`cannot verify Pi session "${piSessionId}" for DSH session "${String(id)}": `
+                        + (response.error ?? 'get_state failed'));
+                }
+                if (messageCount === 0) {
+                    throw new Error(`Pi session "${piSessionId}" is empty but DSH session "${String(id)}" has history; `
+                        + 'refusing to attach an empty Pi context');
+                }
+            }
+            catch (error) {
+                rpc.close();
+                await data.close().catch(() => undefined);
+                throw error;
+            }
+        }
         const agent = new PiAgent({
             ctx: this.registryCtx,
             session,

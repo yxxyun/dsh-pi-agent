@@ -24,10 +24,10 @@ export class PiRpcClient {
         this.cwd = resolve(options.cwd);
         this.logger = options.logger;
         const piPath = options.piPath ?? 'pi';
-        // A session file carries the pre-handoff history; without one the child
-        // runs ephemeral (current default behavior).
-        const args = options.sessionFile !== undefined
-            ? ['--mode', 'rpc', '--session', options.sessionFile]
+        // A stable Pi session id is owned by Pi's native session store; without
+        // one (standalone tests) the child runs ephemeral.
+        const args = options.sessionId !== undefined
+            ? ['--mode', 'rpc', '--session-id', options.sessionId]
             : ['--mode', 'rpc', '--no-session'];
         const spec = piSpawnSpec(piPath, args);
         this.proc = spawn(spec.command, spec.args, {
