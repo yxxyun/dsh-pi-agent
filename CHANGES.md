@@ -87,6 +87,16 @@ Upstream targeted **DSH 0.1.0-rc.7**. This tree is ported to **DSH 0.3.0-rc.2**
   `ELECTRON_RUN_AS_NODE=1` inside Electron); explicit `.cmd` or bare
   executable overrides keep the Windows `cmd.exe` launch path.
 
+### Official RPC client adapter (0.3.0)
+
+- `src/rpc-client.ts` now delegates the RPC protocol to the exported
+  `RpcClient` from `@earendil-works/pi-coding-agent` (command/response
+  correlation, request ids, 30s response timeouts, typed command methods, and
+  event dispatch). The adapter keeps only child-process startup/teardown and
+  JSONL stdout wiring, preserving the bundled CLI/Electron and Windows
+  `piPath` launch path that the official `start()` hardcodes as `spawn("node")`
+  and cannot provide.
+
 ### Multi-turn settle race fix (0.3.0)
 
 - `src/pi-agent.ts` now settles a turn only on Pi's `agent_settled` event.
@@ -246,7 +256,8 @@ real event-sourced DSH `Session` (no DSH app):
 - `session.deriveMessages()` returns the expected user/assistant/tool sequence;
 - Resume behavior (factory): a native `pi --session-id dsh-<id>` child is
   opened; when DSH history exists the factory verifies the Pi session is
-  non-empty through `get_state` before attaching.
+  non-empty through `get_state` before attaching. `harness.mjs` now closes the
+  first Pi child and resumes the same stable native session id.
 
 ## Known limitations
 

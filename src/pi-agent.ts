@@ -419,7 +419,7 @@ export class PiAgent implements Agent {
       select: (selection: Readonly<ModelSelection>) => {
         this.selection = { ...selection }
         void this.rpc
-          .send({ type: 'set_model', provider: selection.provider, modelId: selection.model })
+          .setModel(selection.provider, selection.model)
           .catch(() => undefined)
       },
     }
@@ -467,11 +467,7 @@ export class PiAgent implements Agent {
   private async steerPi(message: UserMessage): Promise<void> {
     const images = await resolveImages(this.ctx, message, this.logger)
     await this.rpc
-      .send({
-        type: 'steer',
-        message: extractDshText(message),
-        ...(images.length === 0 ? {} : { images }),
-      })
+      .steer(extractDshText(message), images)
       .catch(() => undefined)
   }
 

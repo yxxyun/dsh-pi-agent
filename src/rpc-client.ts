@@ -1,25 +1,24 @@
 /**
- * PiRpcClient — spawns a headless `pi --mode rpc` process and speaks the
- * JSONL protocol on stdin/stdout.
+ * PiRpcClient — thin lifecycle adapter around the official `RpcClient` from
+ * `@earendil-works/pi-coding-agent`.
  *
- * Commands are JSON objects on stdin; responses and agent events are JSON
- * lines on stdout. Responses carry the caller's `id` for correlation; events
- * are streamed as they occur (see `AgentSessionEvent` in
- * `@earendil-works/pi-coding-agent`).
+ * The official client owns the RPC protocol state machine: command/response
+ * correlation, request ids, response timeouts, typed command methods, and event
+ * dispatch. Its own `start()` hardcodes `spawn("node", [cliPath, ...])`, which
+ * cannot run the plugin's bundled CLI under DSH Electron (`process.execPath` +
+ * `ELECTRON_RUN_AS_NODE`) or honour a `.cmd`/exe `piPath` override on Windows.
+ * This adapter therefore keeps only process startup/teardown (via
+ * `piSpawnSpec`) and JSONL stdout wiring; every command and event goes through
+ * the official `RpcClient`.
  */
 
 import { spawn, type ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { resolve } from 'node:path'
+import { RpcClient, type RpcSessionState } from '@earendil-works/pi-coding-agent'
 import { piSpawnSpec } from './spawn-pi.ts'
 
-/** Minimal structural types mirroring Pi's RPC surface (kept local to avoid a hard dependency on pi packages). */
-
-export interface PiCommand {
-  id?: string
-  type: string
-  [key: string]: unknown
-}
+/** Minimal structural types mirroring Pi's RPC events (kept local for loose event handling). */
 
 export interface PiResponse {
   id?: string
@@ -68,15 +67,29 @@ export interface PiRpcClientOptions {
   logger?: (line: string) => void
 }
 
+/**
+ * Runtime-visible surface of the official RpcClient that this adapter wires.
+ * TypeScript's `private` is compile-time only; these fields/methods are runtime
+ * members of the bundled class. If Pi renames them, the adapter fails when the
+ * first line or command reaches it rather than silently speaking a stale protocol.
+ */
+interface RpcClientInternals {
+  process: ChildProcess | null
+  stderr: string
+  exitError: Error | null
+  handleLine(line: string): void
+  rejectPendingRequests(error: Error): void
+}
+
 export class PiRpcClient {
   readonly cwd: string
   private readonly proc: ChildProcess
+  private readonly client: RpcClient
+  private readonly internals: RpcClientInternals
   private readonly events = new EventEmitter()
-  private readonly pending = new Map<string, { resolve: (r: PiResponse) => void; reject: (e: Error) => void }>()
+  private readonly logger?: (line: string) => void
   private buffer = ''
   private closed = false
-  private nextId = 0
-  private readonly logger?: (line: string) => void
 
   constructor(options: PiRpcClientOptions) {
     this.cwd = resolve(options.cwd)
@@ -94,19 +107,44 @@ export class PiRpcClient {
       shell: spec.shell,
       ...(spec.windowsVerbatimArguments === undefined ? {} : { windowsVerbatimArguments: spec.windowsVerbatimArguments }),
     })
+
+    // The official client's protocol engine is used without its `start()`;
+    // inject our child process so it owns send/response/event handling from
+    // the very first command.
+    this.client = new RpcClient()
+    this.internals = this.client as unknown as RpcClientInternals
+    this.internals.process = this.proc
+    this.internals.stderr = ''
+    this.internals.exitError = null
+
     this.proc.stdout!.setEncoding('utf8')
     this.proc.stdout!.on('data', (chunk: string) => this.onData(chunk))
     this.proc.stdout!.on('end', () => this.flushBuffer())
     this.proc.stderr!.setEncoding('utf8')
-    this.proc.stderr!.on('data', (chunk: string) => this.logger?.(`[pi:stderr] ${chunk.trimEnd()}`))
-    this.proc.on('error', (error) => this.logger?.(`[pi:error] ${String(error)}`))
+    this.proc.stderr!.on('data', (chunk: string) => {
+      const text = chunk.trimEnd()
+      this.internals.stderr += chunk
+      this.logger?.(`[pi:stderr] ${text}`)
+    })
+    this.proc.stdin!.on('error', (error) => {
+      const failure = new Error(`pi process stdin error: ${String(error)}`)
+      this.internals.exitError = failure
+      this.internals.rejectPendingRequests(failure)
+      this.logger?.(`[pi:stdin-error] ${String(error)}`)
+    })
+    this.proc.on('error', (error) => {
+      const failure = new Error(`pi process error: ${String(error)}`)
+      this.internals.exitError = failure
+      this.internals.rejectPendingRequests(failure)
+      this.logger?.(`[pi:error] ${String(error)}`)
+    })
     this.proc.on('exit', (code, signal) => {
       this.flushBuffer()
       this.closed = true
       this.logger?.(`[pi:exit] code=${String(code)} signal=${String(signal)}`)
       const failure = new Error(`pi process exited (code=${String(code)} signal=${String(signal)})`)
-      for (const entry of this.pending.values()) entry.reject(failure)
-      this.pending.clear()
+      this.internals.exitError = failure
+      this.internals.rejectPendingRequests(failure)
       this.events.emit('exit', { code, signal })
     })
     if (options.signal) {
@@ -115,11 +153,10 @@ export class PiRpcClient {
       }, { once: true })
     }
     if (options.model) {
-      void this.send({ type: 'set_model', provider: options.model.split('/')[0], modelId: options.model.split('/').slice(1).join('/') })
-        // Teardown can kill the child before this command's response arrives;
-        // without a handler the rejection becomes an unhandled rejection that
-        // crashes the host process.
-        .catch(() => undefined)
+      const slash = options.model.indexOf('/')
+      const provider = slash > 0 ? options.model.slice(0, slash) : ''
+      const modelId = slash > 0 ? options.model.slice(slash + 1) : options.model
+      void this.setModel(provider, modelId).catch(() => undefined)
     }
   }
 
@@ -142,77 +179,56 @@ export class PiRpcClient {
 
   private handleLine(line: string): void {
     if (line.trim() === '') return
-    let message: unknown
-    try {
-      message = JSON.parse(line)
-    } catch {
-      this.logger?.(`[pi:bad-json] ${line.slice(0, 200)}`)
-      return
-    }
-    this.dispatch(message)
-  }
-
-  private dispatch(message: unknown): void {
-    if (!message || typeof message !== 'object') return
-    const record = message as Record<string, unknown>
-    if (record.type === 'response') {
-      const response = message as PiResponse
-      const id = response.id ?? response.command
-      if (id === undefined) return
-      const entry = this.pending.get(id)
-      if (!entry) return
-      this.pending.delete(id)
-      entry.resolve(response)
-      return
-    }
-    this.logger?.(`[pi:event] ${String(record.type)}`)
-    this.events.emit('event', message)
+    this.logger?.(`[pi:recv] ${line.slice(0, 200)}`)
+    this.internals.handleLine(line)
   }
 
   /**
-   * Send one command and await its correlated response.
-   * @returns the response envelope (success or failure).
+   * Send one prompt, optionally with images. Resolves once Pi accepted the
+   * prompt; run completion is signalled by the `agent_settled` event.
    */
-  send(command: PiCommand): Promise<PiResponse> {
-    if (this.closed) return Promise.reject(new Error('pi process is not running'))
-    const id = command.id ?? `cmd-${++this.nextId}`
-    const framed = { ...command, id }
-    return new Promise<PiResponse>((resolvePromise, reject) => {
-      this.pending.set(id, { resolve: resolvePromise, reject })
-      const line = JSON.stringify(framed)
-      this.logger?.(`[pi:cmd] ${line.slice(0, 200)}`)
-      this.proc.stdin!.write(`${line}\n`, (error) => {
-        if (error) {
-          this.pending.delete(id)
-          reject(error)
-        }
-      })
-    })
+  async prompt(message: string, images?: readonly PiImageContent[]): Promise<void> {
+    this.logger?.(`[pi:cmd] prompt ${message.slice(0, 200)}`)
+    await this.client.prompt(
+      message,
+      images === undefined || images.length === 0 ? undefined : images as never,
+    )
   }
 
-  /** Send a prompt, optionally with images, and await the terminal `response` (run completion signal). */
-  async prompt(message: string, images?: readonly PiImageContent[]): Promise<void> {
-    const response = await this.send({
-      type: 'prompt',
+  /** Forward a live-run steering message, images included. */
+  async steer(message: string, images?: readonly PiImageContent[]): Promise<void> {
+    this.logger?.(`[pi:cmd] steer ${message.slice(0, 200)}`)
+    await this.client.steer(
       message,
-      ...(images === undefined || images.length === 0 ? {} : { images }),
-    })
-    if (!response.success) throw new Error(`pi prompt failed: ${response.error ?? 'unknown error'}`)
+      images === undefined || images.length === 0 ? undefined : images as never,
+    )
+  }
+
+  /** Change the active model for the child session. */
+  async setModel(provider: string, modelId: string): Promise<void> {
+    this.logger?.(`[pi:cmd] set_model ${provider}/${modelId}`)
+    await this.client.setModel(provider, modelId)
+  }
+
+  /** Read current session state (used to verify resumed sessions). */
+  async getState(): Promise<RpcSessionState> {
+    this.logger?.('[pi:cmd] get_state')
+    return await this.client.getState()
   }
 
   /** Abort the active run. */
   async abort(): Promise<void> {
-    try {
-      await this.send({ type: 'abort' })
-    } catch {
-      // process may already be gone
-    }
+    this.logger?.('[pi:cmd] abort')
+    await this.client.abort()
   }
 
   /** Subscribe to agent events. Returns an unsubscribe function. */
   onEvent(listener: (event: PiEvent) => void): () => void {
-    this.events.on('event', listener)
-    return () => this.events.off('event', listener)
+    return this.client.onEvent((event) => {
+      const piEvent = event as unknown as PiEvent
+      this.logger?.(`[pi:event] ${String(piEvent.type)}`)
+      listener(piEvent)
+    })
   }
 
   /** Resolves when the child process exits. */

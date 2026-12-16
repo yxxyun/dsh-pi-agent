@@ -1,18 +1,18 @@
 /**
- * PiRpcClient — spawns a headless `pi --mode rpc` process and speaks the
- * JSONL protocol on stdin/stdout.
+ * PiRpcClient — thin lifecycle adapter around the official `RpcClient` from
+ * `@earendil-works/pi-coding-agent`.
  *
- * Commands are JSON objects on stdin; responses and agent events are JSON
- * lines on stdout. Responses carry the caller's `id` for correlation; events
- * are streamed as they occur (see `AgentSessionEvent` in
- * `@earendil-works/pi-coding-agent`).
+ * The official client owns the RPC protocol state machine: command/response
+ * correlation, request ids, response timeouts, typed command methods, and event
+ * dispatch. Its own `start()` hardcodes `spawn("node", [cliPath, ...])`, which
+ * cannot run the plugin's bundled CLI under DSH Electron (`process.execPath` +
+ * `ELECTRON_RUN_AS_NODE`) or honour a `.cmd`/exe `piPath` override on Windows.
+ * This adapter therefore keeps only process startup/teardown (via
+ * `piSpawnSpec`) and JSONL stdout wiring; every command and event goes through
+ * the official `RpcClient`.
  */
-/** Minimal structural types mirroring Pi's RPC surface (kept local to avoid a hard dependency on pi packages). */
-export interface PiCommand {
-    id?: string;
-    type: string;
-    [key: string]: unknown;
-}
+import { type RpcSessionState } from '@earendil-works/pi-coding-agent';
+/** Minimal structural types mirroring Pi's RPC events (kept local for loose event handling). */
 export interface PiResponse {
     id?: string;
     type: 'response';
@@ -59,24 +59,27 @@ export interface PiRpcClientOptions {
 export declare class PiRpcClient {
     readonly cwd: string;
     private readonly proc;
+    private readonly client;
+    private readonly internals;
     private readonly events;
-    private readonly pending;
+    private readonly logger?;
     private buffer;
     private closed;
-    private nextId;
-    private readonly logger?;
     constructor(options: PiRpcClientOptions);
     private onData;
     private flushBuffer;
     private handleLine;
-    private dispatch;
     /**
-     * Send one command and await its correlated response.
-     * @returns the response envelope (success or failure).
+     * Send one prompt, optionally with images. Resolves once Pi accepted the
+     * prompt; run completion is signalled by the `agent_settled` event.
      */
-    send(command: PiCommand): Promise<PiResponse>;
-    /** Send a prompt, optionally with images, and await the terminal `response` (run completion signal). */
     prompt(message: string, images?: readonly PiImageContent[]): Promise<void>;
+    /** Forward a live-run steering message, images included. */
+    steer(message: string, images?: readonly PiImageContent[]): Promise<void>;
+    /** Change the active model for the child session. */
+    setModel(provider: string, modelId: string): Promise<void>;
+    /** Read current session state (used to verify resumed sessions). */
+    getState(): Promise<RpcSessionState>;
     /** Abort the active run. */
     abort(): Promise<void>;
     /** Subscribe to agent events. Returns an unsubscribe function. */

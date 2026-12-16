@@ -227,15 +227,17 @@ export class PiAgentFactory implements AgentFactory {
     })
     if (hasConversationHistory(session)) {
       try {
-        const response = await rpc.send({ type: 'get_state' })
-        const state = response.success
-          ? response.data as { messageCount?: unknown } | undefined
-          : undefined
+        const state = await rpc.getState().catch((error: unknown) => {
+          throw new Error(
+            `cannot verify Pi session "${piSessionId}" for DSH session "${String(id)}": `
+            + (error instanceof Error ? error.message : String(error)),
+          )
+        })
         const messageCount = typeof state?.messageCount === 'number' ? state.messageCount : undefined
         if (messageCount === undefined) {
           throw new Error(
             `cannot verify Pi session "${piSessionId}" for DSH session "${String(id)}": `
-            + (response.error ?? 'get_state failed'),
+            + 'get_state failed',
           )
         }
         if (messageCount === 0) {

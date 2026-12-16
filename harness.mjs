@@ -1,14 +1,10 @@
 // Local end-to-end harness: drives the real PiAgent against a real `pi --mode
 // rpc` child and a real event-sourced DSH Session, with no DSH app in between.
 // Run: node harness.mjs
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { Context } from '@deepseek-ai/cordis'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { PiAgent } from './dist/pi-agent.js'
 import { PiRpcClient } from './dist/rpc-client.js'
-import { buildPiSessionFile } from './dist/history.js'
 
 const cwd = process.cwd()
 const ctx = new Context()
@@ -35,8 +31,9 @@ const session = {
 }
 
 const piPath = process.env.PI_PATH ?? 'pi'
+const sessionId = `dsh-harness-${Date.now().toString(36)}`
 const rpcLog = process.env.DEBUG ? (line) => console.error('[rpc]', line) : () => {}
-const rpc = new PiRpcClient({ cwd, piPath, logger: rpcLog })
+const rpc = new PiRpcClient({ cwd, piPath, sessionId, logger: rpcLog })
 const agent = new PiAgent({ ctx, session, agentOptions: {}, rpc, cwd })
 
 const ask = (text) => agent.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }))
@@ -65,22 +62,13 @@ console.log('\n=== STREAM FRAMES ===')
 console.log(`total=${frames.length} start=${frames.filter((f) => f.type === 'start').length} chunk=${frames.filter((f) => f.type === 'chunk').length} end=${frames.filter((f) => f.type === 'end').length}`)
 console.log('outcomes:', [...new Set(frames.filter((f) => f.type === 'end').map((f) => JSON.stringify(f.outcome)))].join(' '))
 
-console.log('\n=== HISTORY HANDOFF ===')
-const filePath = await buildPiSessionFile({
-  session,
-  cwd,
-  filePath: join(tmpdir(), `pi-handoff-${Date.now().toString(36)}.jsonl`),
-  logger: (line) => console.log('[history]', line),
-})
-const lines = readFileSync(filePath, 'utf8').trim().split('\n')
-console.log(`entries=${lines.length}`)
-for (const line of lines) console.log(line.slice(0, 170))
-
-console.log('\n=== RESUME CHILD (loads the rebuilt file) ===')
+console.log('\n=== NATIVE SESSION RESUME ===')
+agent.dispose()
+await new Promise((resolve) => setTimeout(resolve, 300))
 const resumed = new PiRpcClient({
   cwd,
   piPath,
-  sessionFile: filePath,
+  sessionId,
   logger: (line) => console.log('[resume-rpc]', line.slice(0, 160)),
 })
 let answer = ''
@@ -102,6 +90,4 @@ await new Promise((resolve) => setTimeout(resolve, 300))
 off()
 console.log('ANSWER:', JSON.stringify(answer))
 resumed.close()
-
-agent.dispose()
 process.exit(0)
