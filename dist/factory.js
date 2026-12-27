@@ -74,90 +74,104 @@ export class PiAgentFactory {
         this.options = options;
         this.registryCtx = registryCtx;
     }
-    async createAgent(ownerCtx, options) {
-        const id = options.sessionId;
-        this.options.trace?.(`createAgent id=${String(id)} meta=${JSON.stringify(options.meta)}`);
-        if (options.signal?.aborted)
-            throw new Error(`agent "${id}" creation aborted`);
-        const createOptions = {
-            ...(options.seed === undefined ? {} : { seed: options.seed }),
-            ...(options.inheritedEventCount === undefined ? {} : { inheritedEventCount: options.inheritedEventCount }),
-            ...(options.parentSource === undefined ? {} : { parentSource: options.parentSource }),
-            ...(options.signal === undefined ? {} : { signal: options.signal }),
-        };
-        const data = await this.registryCtx.sessionData.create(id, options.meta === undefined ? undefined : { ...options.meta }, createOptions);
+    /**
+     * Single factory entry (DSH 0.4): create an empty Session, adopt writable
+     * imported/forked data, or reopen a persisted Session.
+     */
+    async start(ownerCtx, request) {
+        if (request.kind === 'data') {
+            const id = request.data.header.id;
+            this.options.trace?.(`start(data) id=${String(id)}`);
+            if (request.signal?.aborted) {
+                await request.data.close().catch(() => undefined);
+                throw new Error(`agent "${id}" creation aborted`);
+            }
+            let session;
+            try {
+                session = this.registryCtx.sessions.prepare(request.data, { mode: 'create' });
+            }
+            catch (error) {
+                await request.data.close().catch(() => undefined);
+                this.options.trace?.(`start(data) prepare FAILED id=${String(id)}: ${String(error)}`);
+                throw error;
+            }
+            const cwd = session.header.cwd ?? this.options.cwd;
+            try {
+                const handle = await this.assembleAndPublish(ownerCtx, 'startup', id, session, cwd, request.agentOptions, request.signal, request.setup, request.data);
+                this.options.trace?.(`start(data) OK id=${String(id)}`);
+                return handle;
+            }
+            catch (error) {
+                this.options.trace?.(`start(data) FAILED id=${String(id)}: ${String(error)}`);
+                throw error;
+            }
+        }
+        const id = request.sessionId;
+        const resuming = request.kind === 'resume';
+        this.options.trace?.(resuming
+            ? `start(resume) id=${String(id)}`
+            : `start(create) id=${String(id)} meta=${JSON.stringify(request.meta)}`);
+        if (request.signal?.aborted) {
+            throw new Error(resuming ? `agent "${id}" resume aborted` : `agent "${id}" creation aborted`);
+        }
+        const data = await this.acquireSessionData(ownerCtx, request);
         let session;
         try {
-            session = this.registryCtx.sessions.prepare(data, { mode: 'create' });
+            if (request.signal?.aborted)
+                throw new Error(`agent "${id}" creation aborted`);
+            session = this.registryCtx.sessions.prepare(data, { mode: resuming ? 'restore' : 'create' });
+            if (resuming)
+                await data.flush();
         }
         catch (error) {
             await data.close().catch(() => undefined);
-            this.options.trace?.(`createAgent prepare FAILED id=${String(id)}: ${String(error)}`);
+            this.options.trace?.(`start(${request.kind}) prepare FAILED id=${String(id)}: ${String(error)}`);
             throw error;
         }
+        const source = resuming ? 'resume' : 'startup';
         const cwd = session.header.cwd ?? this.options.cwd;
         try {
-            const handle = await this.assembleAndPublish(ownerCtx, 'startup', id, session, cwd, options.agentOptions, options.signal, options.setup, data);
-            this.options.trace?.(`createAgent OK id=${String(id)}`);
+            const handle = await this.assembleAndPublish(ownerCtx, source, id, session, cwd, request.agentOptions, request.signal, request.setup, data);
+            this.options.trace?.(`start(${request.kind}) OK id=${String(id)}`);
             return handle;
         }
         catch (error) {
-            this.options.trace?.(`createAgent FAILED id=${String(id)}: ${String(error)}`);
+            this.options.trace?.(`start(${request.kind}) FAILED id=${String(id)}: ${String(error)}`);
             throw error;
         }
     }
-    async createFromData(ownerCtx, data, options) {
-        const id = data.header.id;
-        this.options.trace?.(`createFromData id=${String(id)} mode=${options.mode}`);
-        if (options.signal?.aborted) {
-            await data.close().catch(() => undefined);
-            throw new Error(`agent "${id}" creation aborted`);
-        }
-        let session;
+    /**
+     * Acquire the writer for a create or resume, forwarding caller and owner
+     * cancellation to the data service until it hands the writer over.
+     */
+    async acquireSessionData(ownerCtx, request) {
+        const ownerAbort = new AbortController();
+        const fused = AbortSignal.any([
+            ...(request.signal === undefined ? [] : [request.signal]),
+            ownerAbort.signal,
+        ]);
+        let acquiring = true;
+        const unfollowOwner = ownerCtx.effect(() => () => {
+            if (acquiring) {
+                ownerAbort.abort(new Error(`agent "${request.sessionId}" setup aborted: owner disposed during setup`));
+            }
+        }, 'piAgentFactory.acquire()');
         try {
-            session = this.registryCtx.sessions.prepare(data, { mode: options.mode });
+            fused.throwIfAborted();
+            if (request.kind === 'resume') {
+                return await this.registryCtx.sessionData.open(request.sessionId, { mode: 'write', signal: fused });
+            }
+            return await this.registryCtx.sessionData.create(request.sessionId, request.meta === undefined ? undefined : { ...request.meta }, { signal: fused });
         }
         catch (error) {
-            await data.close().catch(() => undefined);
-            this.options.trace?.(`createFromData prepare FAILED id=${String(id)}: ${String(error)}`);
+            if (fused.aborted && error === fused.reason) {
+                throw fused.reason instanceof Error ? fused.reason : new Error(String(fused.reason));
+            }
             throw error;
         }
-        const source = options.mode === 'create' ? 'startup' : 'resume';
-        const cwd = session.header.cwd ?? this.options.cwd;
-        const handle = await this.assembleAndPublish(ownerCtx, source, id, session, cwd, options.agentOptions, options.signal, options.setup, data);
-        this.options.trace?.(`createFromData OK id=${String(id)}`);
-        return handle;
-    }
-    async resume(ownerCtx, options) {
-        const id = options.resumeSessionId;
-        this.options.trace?.(`resume id=${String(id)}`);
-        if (options.signal?.aborted)
-            throw new Error(`agent "${id}" resume aborted`);
-        // `open(..., { mode: 'write' })` claims single-writer ownership and closes
-        // any interrupted final turn in the opened data. SessionData owns the write
-        // handle; the factory only closes the data when the agent is torn down.
-        const data = await this.registryCtx.sessionData.open(id, {
-            mode: 'write',
-            ...(options.signal === undefined ? {} : { signal: options.signal }),
-        });
-        let session;
-        try {
-            session = this.registryCtx.sessions.prepare(data, { mode: 'restore' });
-        }
-        catch (error) {
-            await data.close().catch(() => undefined);
-            this.options.trace?.(`resume prepare FAILED id=${String(id)}: ${String(error)}`);
-            throw error;
-        }
-        const cwd = session.header.cwd ?? this.options.cwd;
-        try {
-            const handle = await this.assembleAndPublish(ownerCtx, 'resume', id, session, cwd, options.agentOptions, options.signal, options.setup, data);
-            this.options.trace?.(`resume OK id=${String(id)}`);
-            return handle;
-        }
-        catch (error) {
-            this.options.trace?.(`resume FAILED id=${String(id)}: ${String(error)}`);
-            throw error;
+        finally {
+            acquiring = false;
+            await unfollowOwner();
         }
     }
     /** Mint the Pi RPC child, build the scoped PiAgent, and publish the pair. */

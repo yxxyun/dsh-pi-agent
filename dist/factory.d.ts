@@ -11,8 +11,7 @@
  * so DSH's frontend, hooks, and session log work unchanged.
  */
 import type { Context } from '@deepseek-ai/cordis';
-import type { AgentFactory, AgentHandle, AgentOptions, CreateAgentFromDataOptions, CreateAgentOptions, ResumeAgentOptions } from '@deepseek-ai/dsh-agent';
-import type { SessionData } from '@deepseek-ai/dsh-session-data';
+import type { AgentFactory, AgentHandle, AgentOptions, AgentStartRequest } from '@deepseek-ai/dsh-agent';
 export interface ResolvedPiModel {
     /** Route to apply in Pi; undefined keeps Pi's restored/default model. */
     route?: string;
@@ -50,9 +49,16 @@ export declare class PiAgentFactory implements AgentFactory {
     private readonly options;
     private readonly registryCtx;
     constructor(options: PiFactoryOptions, registryCtx: Context);
-    createAgent(ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle>;
-    createFromData(ownerCtx: Context, data: SessionData, options: CreateAgentFromDataOptions): Promise<AgentHandle>;
-    resume(ownerCtx: Context, options: ResumeAgentOptions): Promise<AgentHandle>;
+    /**
+     * Single factory entry (DSH 0.4): create an empty Session, adopt writable
+     * imported/forked data, or reopen a persisted Session.
+     */
+    start(ownerCtx: Context, request: AgentStartRequest): Promise<AgentHandle>;
+    /**
+     * Acquire the writer for a create or resume, forwarding caller and owner
+     * cancellation to the data service until it hands the writer over.
+     */
+    private acquireSessionData;
     /** Mint the Pi RPC child, build the scoped PiAgent, and publish the pair. */
     private assembleAndPublish;
 }

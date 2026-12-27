@@ -397,6 +397,7 @@ export class PiAgent implements Agent {
   private idleTimer: NodeJS.Timeout | undefined
   private idleStopping = false
   private disposed = false
+  private wakeLatched = false
   private promptInFlight = false
   private turn = 0
   private step = 0
@@ -510,6 +511,7 @@ export class PiAgent implements Agent {
 
   cancel(cause: AgentCancelCause, options?: CancelOptions): void {
     if (!options?.keepInbox) this.inbox.clear()
+    this.wakeLatched = false
     this.aborted = true
     // Pi has one process-wide abort; the DSH cause is not carried across the
     // process boundary (the turn/end event records it instead).
@@ -522,6 +524,12 @@ export class PiAgent implements Agent {
     return this.driver.then(() => undefined)
   }
 
+  wake(): void {
+    if (this.disposed) return
+    if (this.inbox.nextTurn.length === 0 && this.inbox.nextStep.length === 0) return
+    this.drive()
+  }
+
   runMaintenance<T>(task: (signal: AbortSignal) => Promise<T>): Promise<T> {
     const controller = new AbortController()
     return task(controller.signal)
@@ -530,13 +538,25 @@ export class PiAgent implements Agent {
   // ---- Driver ----
 
   private drive(): void {
-    if (this.driver !== null) return
+    if (this.driver !== null) {
+      // Latch a wake behind the active driver (including an aborting turn) so
+      // queued input still runs once that activity converges to idle.
+      this.wakeLatched = true
+      return
+    }
     this.clearIdleTimer()
     this.driver = this.runDriver().finally(() => {
       this.driver = null
       this.setStatus('idle')
       const waiters = this.pendingIdle.splice(0)
       for (const resolve of waiters) resolve()
+      if (this.wakeLatched) {
+        this.wakeLatched = false
+        if (!this.disposed && (this.inbox.nextTurn.length > 0 || this.inbox.nextStep.length > 0)) {
+          this.drive()
+          return
+        }
+      }
       this.armIdleTimer()
     })
     void this.driver

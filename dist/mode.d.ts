@@ -1,5 +1,5 @@
 /**
- * Mode-aware loop selection for DSH 0.3.x.
+ * Mode-aware loop selection for DSH 0.4.x.
  *
  * DSH derives the "mode" picker from `agentPresets`, while the agent loop is a
  * Host-level factory registered through `ctx.agents.setFactory`. A preset
@@ -17,8 +17,7 @@
  * falls back to the legacy behavior (Pi drives every session).
  */
 import { type Context } from '@deepseek-ai/cordis';
-import type { AgentFactory, AgentHandle, CreateAgentFromDataOptions, CreateAgentOptions, ResumeAgentOptions } from '@deepseek-ai/dsh-agent';
-import type { SessionData } from '@deepseek-ai/dsh-session-data';
+import type { AgentFactory, AgentHandle, AgentStartRequest } from '@deepseek-ai/dsh-agent';
 /** Read one optional Host service without a package-level type dependency. */
 export declare function getService(ctx: Context, name: string): unknown;
 /** The native AgentLoop factory surface the dispatcher patches. */
@@ -41,9 +40,7 @@ interface ModeDispatcherOptions {
 export declare class ModeAwareAgentFactory implements AgentFactory {
     private readonly options;
     constructor(options: ModeDispatcherOptions);
-    createAgent(ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle>;
-    resume(ownerCtx: Context, options: ResumeAgentOptions): Promise<AgentHandle>;
-    createFromData(ownerCtx: Context, data: SessionData, options: CreateAgentFromDataOptions): Promise<AgentHandle>;
+    start(ownerCtx: Context, request: AgentStartRequest): Promise<AgentHandle>;
     /** The preset recorded on a new session's creation metadata. */
     private presetForCreate;
     private presetForData;
@@ -58,8 +55,8 @@ export declare class ModeAwareAgentFactory implements AgentFactory {
     private route;
 }
 /**
- * Patch the native loop's create/resume/createFromData entry points so every
- * call first consults the dispatcher. The native registration remains
+ * Patch the native loop's `start` entry point so every call first consults
+ * the dispatcher. The native registration remains
  * untouched, which keeps the hot swap reversible and factory ownership intact.
  */
 export declare function installModeDispatcher(ctx: Context, options: {

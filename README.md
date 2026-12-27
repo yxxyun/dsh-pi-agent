@@ -17,7 +17,7 @@
 
 ## 兼容性
 
-- DSH **0.3.x**：peerDependencies 要求 `@deepseek-ai/dsh-* >=0.3.0-rc.2 <0.4.0-0`，`@deepseek-ai/cordis >=4.1.0`。
+- DSH **0.4.x**：peerDependencies 要求 `@deepseek-ai/dsh-* >=0.4.0-rc.1 <0.5.0-0`，`@deepseek-ai/cordis >=4.3.0`。
 - Node.js `>= 22.19.0`（Pi 1.10.0 要求；DSH 桌面版自带 Electron Node 24.22.3 可运行内置 CLI）。
 - 插件已依赖 `@earendil-works/pi-coding-agent@1.10.0`，默认使用其内置 CLI，不需要全局安装 `pi`。
 - Pi 的凭据、模型目录和扩展仍存放在 Pi 自己的 agent 目录（默认 `~/.pi/agent`）；主 loop 的 `settings` 覆盖通过托管目录合并。
@@ -180,6 +180,6 @@ node harness.mjs    # 端到端测试
 
 ## 来源与许可证
 
-原插件由 [@Micheleww](https://github.com/Micheleww) 开发（[Micheleww/dsh-pi-agent](https://github.com/Micheleww/dsh-pi-agent)，面向 DSH 0.1.0-rc.7）；本仓库是独立维护的 DSH 0.3.x 适配版本，详细变更见 [CHANGES.md](https://github.com/yxxyun/dsh-pi-agent/blob/main/CHANGES.md)。
+原插件由 [@Micheleww](https://github.com/Micheleww) 开发（[Micheleww/dsh-pi-agent](https://github.com/Micheleww/dsh-pi-agent)，面向 DSH 0.1.0-rc.7）；本仓库是独立维护的 DSH 0.4.x 适配版本，详细变更见 [CHANGES.md](https://github.com/yxxyun/dsh-pi-agent/blob/main/CHANGES.md)。
 
 许可证：MIT；原始版权与许可声明见 [LICENSE](https://github.com/yxxyun/dsh-pi-agent/blob/main/LICENSE)。

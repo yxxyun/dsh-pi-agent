@@ -96,6 +96,7 @@ export declare class PiAgent implements Agent {
     private idleTimer;
     private idleStopping;
     private disposed;
+    private wakeLatched;
     private promptInFlight;
     private turn;
     private step;
@@ -123,6 +124,7 @@ export declare class PiAgent implements Agent {
     inject(message: UserMessage): void;
     cancel(cause: AgentCancelCause, options?: CancelOptions): void;
     whenIdle(): Promise<void>;
+    wake(): void;
     runMaintenance<T>(task: (signal: AbortSignal) => Promise<T>): Promise<T>;
     private drive;
     private clearIdleTimer;

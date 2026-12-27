@@ -69,7 +69,6 @@ class PiSubagentProvider {
     capabilities = {
         agentOptions: false,
         agentPreset: false,
-        outputSchema: false,
         depthLimit: false,
     };
     // The child is a fresh pi process: no parent conversation crosses the boundary.

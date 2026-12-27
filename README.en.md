@@ -17,7 +17,7 @@ By default the plugin is mode-aware: it registers a **PI 模式** (`pi`) entry i
 
 ## Compatibility
 
-- DSH **0.3.x**: peerDependencies require `@deepseek-ai/dsh-* >=0.3.0-rc.2 <0.4.0-0` and `@deepseek-ai/cordis >=4.1.0`.
+- DSH **0.4.x**: peerDependencies require `@deepseek-ai/dsh-* >=0.4.0-rc.1 <0.5.0-0` and `@deepseek-ai/cordis >=4.3.0`.
 - Node.js `>= 22.19.0` (required by Pi 1.10.0; the DSH desktop app's Electron Node 24.22.3 can run the bundled CLI).
 - The plugin depends on `@earendil-works/pi-coding-agent@1.10.0` and uses its bundled CLI by default; no global `pi` install is needed.
 - Pi credentials, model catalogs, and extensions remain in Pi's agent directory (default `~/.pi/agent`). Main-loop `settings` overrides are merged through a managed agent directory.
@@ -180,6 +180,6 @@ node harness.mjs    # end-to-end test
 
 ## Origin and license
 
-Original plugin by [@Micheleww](https://github.com/Micheleww) ([Micheleww/dsh-pi-agent](https://github.com/Micheleww/dsh-pi-agent), targeting DSH 0.1.0-rc.7). This repository is an independently maintained DSH 0.3.x port; see [CHANGES.md](https://github.com/yxxyun/dsh-pi-agent/blob/main/CHANGES.md) for details.
+Original plugin by [@Micheleww](https://github.com/Micheleww) ([Micheleww/dsh-pi-agent](https://github.com/Micheleww/dsh-pi-agent), targeting DSH 0.1.0-rc.7). This repository is an independently maintained DSH 0.4.x port; see [CHANGES.md](https://github.com/yxxyun/dsh-pi-agent/blob/main/CHANGES.md) for details.
 
 License: MIT; original copyright and permission notices are in [LICENSE](https://github.com/yxxyun/dsh-pi-agent/blob/main/LICENSE).

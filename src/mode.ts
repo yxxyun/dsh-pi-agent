@@ -1,5 +1,5 @@
 /**
- * Mode-aware loop selection for DSH 0.3.x.
+ * Mode-aware loop selection for DSH 0.4.x.
  *
  * DSH derives the "mode" picker from `agentPresets`, while the agent loop is a
  * Host-level factory registered through `ctx.agents.setFactory`. A preset
@@ -21,11 +21,9 @@ import { symbols, type Context } from '@deepseek-ai/cordis'
 import type {
   AgentFactory,
   AgentHandle,
-  CreateAgentFromDataOptions,
-  CreateAgentOptions,
-  ResumeAgentOptions,
+  AgentStartRequest,
 } from '@deepseek-ai/dsh-agent'
-import type { ReadonlySessionData, SessionData } from '@deepseek-ai/dsh-session-data'
+import type { ReadonlySessionData } from '@deepseek-ai/dsh-session-data'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 
 /** Structural view of a service we reach without pulling in its package types. */
@@ -62,12 +60,16 @@ export function nativeAgentFactory(ctx: Context): NativeFactory | undefined {
   if (service === undefined) return undefined
   const target = concrete(service)
   if (target === null || typeof target !== 'object') return undefined
-  const candidate = target as Partial<NativeFactory>
-  return typeof candidate.createAgent === 'function'
-    && typeof candidate.resume === 'function'
-    && typeof candidate.createFromData === 'function'
-    ? candidate as NativeFactory
-    : undefined
+  const candidate = target as Partial<NativeFactory> & { readonly factory?: unknown }
+  if (typeof candidate.start === 'function') return candidate as NativeFactory
+  // DSH 0.4 keeps the AgentFactory on a plain `factory` holder registered
+  // with ctx.agents; the AgentLoop service itself no longer has `start`.
+  const factory = candidate.factory
+  if (factory !== null && typeof factory === 'object'
+    && typeof (factory as Partial<NativeFactory>).start === 'function') {
+    return factory as NativeFactory
+  }
+  return undefined
 }
 
 interface PresetHint {
@@ -114,24 +116,24 @@ function presetFromLog(data: ReadonlySessionData): string | undefined {
 export class ModeAwareAgentFactory implements AgentFactory {
   constructor(private readonly options: ModeDispatcherOptions) {}
 
-  async createAgent(ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle> {
-    const preset = this.presetForCreate(options)
-    return this.route(preset).createAgent(ownerCtx, options)
-  }
-
-  async resume(ownerCtx: Context, options: ResumeAgentOptions): Promise<AgentHandle> {
-    const preset = await this.presetForResume(options.resumeSessionId, options.signal)
-    return this.route(preset).resume(ownerCtx, options)
-  }
-
-  async createFromData(ownerCtx: Context, data: SessionData, options: CreateAgentFromDataOptions): Promise<AgentHandle> {
-    const preset = this.presetForData(data)
-    return this.route(preset).createFromData(ownerCtx, data, options)
+  async start(ownerCtx: Context, request: AgentStartRequest): Promise<AgentHandle> {
+    let preset: string | undefined
+    switch (request.kind) {
+      case 'create':
+        preset = this.presetForCreate(request.meta?.agentPreset)
+        break
+      case 'data':
+        preset = this.presetForData(request.data)
+        break
+      case 'resume':
+        preset = await this.presetForResume(request.sessionId, request.signal)
+        break
+    }
+    return this.route(preset).start(ownerCtx, request)
   }
 
   /** The preset recorded on a new session's creation metadata. */
-  private presetForCreate(options: CreateAgentOptions): string | undefined {
-    const fromMeta = options.meta?.agentPreset
+  private presetForCreate(fromMeta: string | undefined): string | undefined {
     if (typeof fromMeta === 'string' && fromMeta !== '') return fromMeta
     return this.defaultPreset()
   }
@@ -181,8 +183,8 @@ export class ModeAwareAgentFactory implements AgentFactory {
 }
 
 /**
- * Patch the native loop's create/resume/createFromData entry points so every
- * call first consults the dispatcher. The native registration remains
+ * Patch the native loop's `start` entry point so every call first consults
+ * the dispatcher. The native registration remains
  * untouched, which keeps the hot swap reversible and factory ownership intact.
  */
 export function installModeDispatcher(
@@ -197,16 +199,12 @@ export function installModeDispatcher(
   const native = nativeAgentFactory(ctx)
   if (native === undefined) throw new Error('dsh-pi-agent: native agent-loop factory is not available')
   const target = native
-  const ownCreate = Object.getOwnPropertyDescriptor(target, 'createAgent')
-  const ownResume = Object.getOwnPropertyDescriptor(target, 'resume')
-  const ownCreateFromData = Object.getOwnPropertyDescriptor(target, 'createFromData')
+  const ownStart = Object.getOwnPropertyDescriptor(target, 'start')
 
   // Bind the originals before patching: the dispatcher must delegate to the
   // real loop, not back into its own wrapper.
   const nativeDelegate: AgentFactory = {
-    createAgent: target.createAgent.bind(target),
-    resume: target.resume.bind(target),
-    createFromData: target.createFromData.bind(target),
+    start: target.start.bind(target),
   }
   const dispatcher = new ModeAwareAgentFactory({
     host: ctx,
@@ -216,24 +214,17 @@ export function installModeDispatcher(
     native: nativeDelegate,
     ...(options.trace === undefined ? {} : { trace: options.trace }),
   })
-  target.createAgent = (ownerCtx, createOptions) => dispatcher.createAgent(ownerCtx, createOptions)
-  target.resume = (ownerCtx, resumeOptions) => dispatcher.resume(ownerCtx, resumeOptions)
-  target.createFromData = (ownerCtx, data, createOptions) => dispatcher.createFromData(ownerCtx, data, createOptions)
+  target.start = (ownerCtx, request) => dispatcher.start(ownerCtx, request)
 
-  const restore = (
-    key: 'createAgent' | 'resume' | 'createFromData',
-    descriptor: PropertyDescriptor | undefined,
-  ): void => {
+  const restore = (descriptor: PropertyDescriptor | undefined): void => {
     if (descriptor !== undefined) {
-      Object.defineProperty(target, key, descriptor)
+      Object.defineProperty(target, 'start', descriptor)
       return
     }
-    delete (target as unknown as Record<string, unknown>)[key]
+    delete (target as unknown as Record<string, unknown>).start
   }
   ctx.effect(() => () => {
-    restore('createAgent', ownCreate)
-    restore('resume', ownResume)
-    restore('createFromData', ownCreateFromData)
+    restore(ownStart)
   }, 'pi-mode.dispatcher')
   options.trace?.('mode-aware dispatcher installed over the native agent-loop')
   return dispatcher

@@ -1,9 +1,37 @@
 # Changes relative to upstream (Micheleww/dsh-pi-agent)
 
-Upstream targeted **DSH 0.1.0-rc.7**. This tree is ported to **DSH 0.3.0-rc.2**
-(`@deepseek-ai/cordis` 4.2, `dsh-agent`, `dsh-llm`, `dsh-session`,
+Upstream targeted **DSH 0.1.0-rc.7**. This tree is ported to **DSH 0.4.0-rc.1**
+(`@deepseek-ai/cordis` 4.3, `dsh-agent`, `dsh-llm`, `dsh-session`,
 `dsh-session-data`, `dsh-scope`, `dsh-subagent`, `dsh-session-persistence`
-0.3.0-rc.2) and keeps the earlier 0.2.x compatibility notes below.
+0.4.0-rc.1) and keeps the earlier 0.3.x and 0.2.x notes below.
+
+## DSH 0.4.x port (0.4.0)
+
+### AgentFactory single entry
+
+- `PiAgentFactory` and `ModeAwareAgentFactory` implement the 0.4
+  `AgentFactory.start(ownerCtx, request)` contract instead of the removed
+  `createAgent` / `createFromData` / `resume` methods. The dispatcher routes
+  `create` by `meta.agentPreset`, `data` by the session log's preset, and
+  `resume` by the stored preset.
+- Create/resume acquisition forwards caller and owner cancellation to
+  `ctx.sessionData.create/open` through a fused AbortSignal; a `data` request
+  takes ownership of the supplied writer and closes it on failure.
+- `installModeDispatcher` patches only the native factory's `start` method and
+  restores the original descriptor on dispose. Native factory lookup resolves
+  the 0.4 `AgentLoop.factory` holder because the service no longer exposes
+  `start` directly.
+- `PiAgent` implements the new `Agent.wake()` member and latches a wake behind
+  an active driver so queued input still runs after an abort converges.
+- The subagent provider drops the removed `SubagentCapabilities.outputSchema`
+  field and returns the final assistant text.
+
+### Dependency ranges
+
+- `peerDependencies` for `@deepseek-ai/dsh-*` moved to
+  `>=0.4.0-rc.1 <0.5.0-0`; `@deepseek-ai/cordis` to `>=4.3.0`.
+- Dev dependencies moved to the 0.4.0-rc.1 packages, with `dsh-agent-loop`
+  added for local type-checking of the dispatcher.
 
 ## DSH 0.3.x port and mode-aware routing (0.3.0)
 
