@@ -4,11 +4,11 @@
 
 把 Pi coding agent 作为 DeepSeek Harness（DSH）的 Agent 插件接入：DSH 负责会话、预设、模型选择、会话日志和 Web UI，Pi 子进程负责模型对话与工具循环。
 
-默认模式感知：插件在 agent 预设选择器中注册 **PI 模式**（`pi`），只把创建时选择该预设的会话路由到 `pi --mode rpc`；其他预设继续使用 DSH 原生 `agent-loop`。
+默认模式感知：插件在 agent 预设选择器中注册 **PI 模式**（`pi`）。必须先把 DSH 的**默认预设**改为 **PI 模式**，再用该默认预设启动新会话，新会话才会路由到 `pi --mode rpc`；其他预设启动的会话即使之后再改成 PI 模式也不生效，继续使用 DSH 原生 `agent-loop`。
 
 ## 功能概览
 
-- **PI 模式预设**：会话创建时选择 **PI 模式** 即由 Pi 驱动；Standard / PTC / Minimal / Creator 等预设保持 DSH 原生 loop。
+- **PI 模式预设**：必须把默认预设改为 **PI 模式**，再启动新会话才由 Pi 驱动；Standard / PTC / Minimal / Creator 等其他预设启动的会话保持 DSH 原生 loop，事后改 PI 模式无效。
 - **原生 Pi 会话**：Pi 自己持有上下文。插件用 `dsh-<DSH sessionId>` 作为稳定 `--session-id`，DSH 会话日志只镜像事件用于 UI 和恢复，不回灌给 Pi。
 - **模型由插件管理**：`model` 可固定 Pi 模型；未设置时按 `providerMap` 映射并跟随 DSH 会话模型。
 - **Pi 设置由插件管理**：`settings` 覆盖会合并进 Pi 的 `settings.json`（如 `shellPath`、`shellCommandPrefix`、`defaultTools`、`defaultThinkingLevel`、`compaction`）。
@@ -45,7 +45,7 @@ dsh plugin --profile <name> add github:yxxyun/dsh-pi-agent#<sha>
 ## 使用
 
 1. 安装并启用插件，重启或新开 DSH 会话。
-2. 新建会话时选择 **PI 模式**（`pi`）。预设归属在会话创建时确定；已有会话中途切换预设不会把已经创建的原生 Agent 切换成 Pi，需要 Pi 时请新建 PI 模式会话。
+2. 先把 DSH 的**默认预设**改成 **PI 模式**（`pi`），再用这个默认预设启动**新会话**。只有这样启动的会话才由 Pi 驱动；在其他预设下启动的会话即使之后改成 PI 模式也不管用，仍然走 DSH 原生 loop，需要 Pi 时必须重开新会话。
 3. 旧版本插件创建的 `~/.dsh/pi-sessions/` 会话文件不迁移，请新建 PI 模式会话。
 4. 恢复 Pi 原生上下文需要同一个 DSH 会话 id 和同一个工作目录。
 

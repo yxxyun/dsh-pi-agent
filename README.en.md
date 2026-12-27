@@ -4,11 +4,11 @@
 
 Run the Pi coding agent as a DeepSeek Harness (DSH) Agent plugin: DSH owns sessions, presets, model selection, session logs, and the Web UI; the Pi child process owns model turns and tool execution.
 
-By default the plugin is mode-aware: it registers a **PI 模式** (`pi`) entry in the agent-preset picker and routes only sessions created under that preset to `pi --mode rpc`. Other presets keep DSH's native `agent-loop`.
+By default the plugin is mode-aware: it registers a **PI 模式** (`pi`) entry in the agent-preset picker. You must change DSH's **default preset** to **PI 模式** first, then start a **new session** with that default preset for the session to route to `pi --mode rpc`. Sessions started under any other preset keep using DSH's native `agent-loop`; switching them to PI mode later does not take effect.
 
 ## Features
 
-- **PI preset**: choose **PI 模式** when creating a session to run on Pi; Standard / PTC / Minimal / Creator keep DSH's native loop.
+- **PI preset**: change the default preset to **PI 模式** and then start a new session to use Pi; sessions started under Standard / PTC / Minimal / Creator or any other preset keep DSH's native loop, and switching them to PI mode later has no effect.
 - **Native Pi sessions**: Pi owns conversation context. The plugin derives a stable `dsh-<DSH sessionId>` for `--session-id`; DSH's event log mirrors events for the UI and recovery and is never replayed into Pi.
 - **Model managed by the plugin**: `model` pins Pi's model; when unset, the plugin maps and follows the DSH session model through `providerMap`.
 - **Pi settings managed by the plugin**: `settings` overrides are merged into Pi's `settings.json` (for example `shellPath`, `shellCommandPrefix`, `defaultTools`, `defaultThinkingLevel`, `compaction`).
@@ -45,7 +45,7 @@ If the profile's `cordis.patch.yml` already contains a manual `- insert:` block 
 ## Usage
 
 1. Install and enable the plugin, then restart DSH or create a new session.
-2. Select **PI 模式** (`pi`) when creating the session. The preset is fixed at session creation: switching presets later does not replace the engine of an already-created native Agent; start a new PI-mode session for Pi.
+2. Change DSH's **default preset** to **PI 模式** (`pi`) first, then start a **new session** using that default preset. Only sessions started this way are driven by Pi. A session started under another preset keeps using DSH's native loop even if you switch it to PI mode later; for Pi, start a new session under the PI default preset.
 3. Old plugin sessions built under `~/.dsh/pi-sessions/` are not migrated; create a new PI-mode session.
 4. Resuming Pi's native context requires the same DSH session id and the same working directory.
 
