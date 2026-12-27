@@ -18,8 +18,8 @@
 ## 兼容性
 
 - DSH **0.4.x**：peerDependencies 要求 `@deepseek-ai/dsh-* >=0.4.0-rc.1 <0.5.0-0`，`@deepseek-ai/cordis >=4.3.0`。
-- Node.js `>= 22.19.0`（Pi 1.10.0 要求；DSH 桌面版自带 Electron Node 24.22.3 可运行内置 CLI）。
-- 插件已依赖 `@earendil-works/pi-coding-agent@1.10.0`，默认使用其内置 CLI，不需要全局安装 `pi`。
+- Node.js `>= 22.19.0`（Pi 1.12.0 要求；DSH 桌面版自带 Electron Node 24.22.3 可运行内置 CLI）。
+- 插件已依赖 `@earendil-works/pi-coding-agent@1.12.0`，默认使用其内置 CLI，不需要全局安装 `pi`。
 - Pi 的凭据、模型目录和扩展仍存放在 Pi 自己的 agent 目录（默认 `~/.pi/agent`）；主 loop 的 `settings` 覆盖通过托管目录合并。
 
 ## 安装
@@ -118,6 +118,18 @@ dsh plugin --profile <name> add github:yxxyun/dsh-pi-agent#<sha>
 - 原 Pi 的 `settings.json` 不会被改写。
 - Pi 项目级 `.pi/settings.json` 仍按 Pi 规则优先于 agent 目录设置。
 - `settings` 为空对象时，不生成覆盖目录，Pi 直接使用原 agent 目录。
+
+### DSH 设置页：Pi 管理
+
+DSH 的 **设置 → Pi 管理** 直接管理真实 Pi 目录（`~/.pi/agent`，可用 `PI_CODING_AGENT_DIR` 覆盖），不修改上面生成的插件覆盖目录：
+
+- **概览 / 模型**：查看默认模型与资源计数；设置默认模型、思考级别；设置或移除 Provider API Key（写入 `auth.json`，界面不回显）。
+- **扩展与包**：查看已配置包，安装/更新/移除 Pi 包（写入用户或项目 `settings.json`）；安装与移除通过 Pi 官方 `DefaultPackageManager`。
+- **资源**：只读列出扩展、技能、提示词、主题；内容预览仅允许读取 Pi agent 目录、当前项目和已安装包内的文件。
+- **设置**：编辑常用项或直接编辑 `settings.json`；保存前保留 `.bak`。
+- **MCP**：编辑用户级 `mcp.json` 与项目级 `.pi/mcp.json`，并可运行 `pi mcp list` 检查连接。
+
+`models.json` 与 `mcp.json` 中的密钥字段以 `***` 显示，保存时从原值还原；无法匹配的占位符会拒绝保存。Pi 配置修改在新 Pi 会话或重载 Pi 后生效。
 
 ## 会话与进程生命周期
 

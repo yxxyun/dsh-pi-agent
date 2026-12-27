@@ -41,6 +41,7 @@ import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { PiAgentFactory } from './factory.ts'
+import { installPiManager } from './manager.ts'
 import {
   afterLoaderSettles,
   installModeDispatcher,
@@ -131,6 +132,11 @@ export function apply(ctx: Context, config: Config): void {
     const logger = (line: string): void => {
       trace(`[pi] ${line}`)
     }
+    installPiManager(ctx, {
+      cwd,
+      piPath: config.piPath,
+      settingsOverrides: config.settings,
+    })
     const factory = new PiAgentFactory({
       piPath: config.piPath,
       cwd,

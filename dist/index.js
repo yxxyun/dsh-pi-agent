@@ -39,6 +39,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import z from '@deepseek-ai/schemastery';
 import { PiAgentFactory } from "./factory.js";
+import { installPiManager } from "./manager.js";
 import { afterLoaderSettles, installModeDispatcher, nativeAgentFactory, registerPiPreset, } from "./mode.js";
 export { buildPiSessionFile } from "./history.js";
 export { getService, installModeDispatcher, ModeAwareAgentFactory, nativeAgentFactory, registerPiPreset, } from "./mode.js";
@@ -78,6 +79,11 @@ export function apply(ctx, config) {
         const logger = (line) => {
             trace(`[pi] ${line}`);
         };
+        installPiManager(ctx, {
+            cwd,
+            piPath: config.piPath,
+            settingsOverrides: config.settings,
+        });
         const factory = new PiAgentFactory({
             piPath: config.piPath,
             cwd,

@@ -18,8 +18,8 @@ By default the plugin is mode-aware: it registers a **PI 模式** (`pi`) entry i
 ## Compatibility
 
 - DSH **0.4.x**: peerDependencies require `@deepseek-ai/dsh-* >=0.4.0-rc.1 <0.5.0-0` and `@deepseek-ai/cordis >=4.3.0`.
-- Node.js `>= 22.19.0` (required by Pi 1.10.0; the DSH desktop app's Electron Node 24.22.3 can run the bundled CLI).
-- The plugin depends on `@earendil-works/pi-coding-agent@1.10.0` and uses its bundled CLI by default; no global `pi` install is needed.
+- Node.js `>= 22.19.0` (required by Pi 1.12.0; the DSH desktop app's Electron Node 24.22.3 can run the bundled CLI).
+- The plugin depends on `@earendil-works/pi-coding-agent@1.12.0` and uses its bundled CLI by default; no global `pi` install is needed.
 - Pi credentials, model catalogs, and extensions remain in Pi's agent directory (default `~/.pi/agent`). Main-loop `settings` overrides are merged through a managed agent directory.
 
 ## Install
@@ -118,6 +118,18 @@ When `settings` is non-empty, the plugin generates `~/.dsh/pi-agent/runtime/agen
 - The original Pi `settings.json` is never modified.
 - Project-level `.pi/settings.json` still takes precedence over the agent-directory settings under Pi's own rules.
 - When `settings` is empty, no overlay directory is generated and Pi uses its original agent directory directly.
+
+### DSH Settings page: Pi management
+
+**Settings → Pi management** manages the real Pi agent directory (`~/.pi/agent`, overridable with `PI_CODING_AGENT_DIR`), not the plugin's generated overlay directory:
+
+- **Overview / Models**: inspect default model and resource counts; set the default model and thinking level; set or remove Provider API keys (written to `auth.json`, never echoed in the UI).
+- **Packages**: list configured Pi packages and install, update, or remove them through Pi's `DefaultPackageManager` (written to the user or project `settings.json`).
+- **Resources**: read-only listing of extensions, skills, prompts, and themes; the file viewer only reads inside the Pi agent directory, the current project, or installed packages.
+- **Settings**: edit common settings or the raw `settings.json`; a `.bak` is kept before saving.
+- **MCP**: edit the user `mcp.json` and project `.pi/mcp.json`, and run `pi mcp list` to check connections.
+
+Secret fields in `models.json` and `mcp.json` are shown as `***` and restored from the previous values when saving; unmatched placeholders are rejected. Pi configuration changes take effect in new Pi sessions or after Pi reloads.
 
 ## Session and process lifecycle
 

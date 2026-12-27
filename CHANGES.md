@@ -26,12 +26,39 @@ Upstream targeted **DSH 0.1.0-rc.7**. This tree is ported to **DSH 0.4.0-rc.1**
 - The subagent provider drops the removed `SubagentCapabilities.outputSchema`
   field and returns the final assistant text.
 
+### Pi management page in DSH Settings
+
+- New Host service `PiManagerService` (`TypertRemoteService` namespace
+  `piManager`, registered through `ctx.typert.register`) plus the client
+  `settings.section` entry registered by `client.js`.
+- The page manages the real Pi agent directory (`~/.pi/agent` or
+  `PI_CODING_AGENT_DIR`): default model and thinking level, Provider API keys
+  (`auth.json`), Pi packages (`DefaultPackageManager`), read-only resource
+  listing and file preview, `settings.json` common/raw editing, and user/project
+  `mcp.json` editing with `pi mcp list`.
+- Stored secrets in `auth.json`, `models.json`, and `mcp.json` are masked as
+  `***` before reaching the client and restored from the previous file on save;
+  unmatched placeholders are rejected. JSON writes are atomic and keep `.bak`;
+  `models.json` is validated by reloading `ModelRuntime` and rolled back on
+  error.
+- Local package removal resolves relative settings sources against the Pi
+  settings scope (agent directory or `.pi`) so removal works regardless of the
+  Host process cwd.
+
+### Pi SDK 1.12.0
+
+- Upgraded `@earendil-works/pi-coding-agent` from `1.10.0` to `1.12.0`; the
+  bundled Pi CLI/RPC entry and the SDK used by the management page come from
+  the same package. Verified typecheck/build, the `pi --mode rpc` startup
+  handshake, and management-page read against the real Pi directory.
+
 ### Dependency ranges
 
 - `peerDependencies` for `@deepseek-ai/dsh-*` moved to
   `>=0.4.0-rc.1 <0.5.0-0`; `@deepseek-ai/cordis` to `>=4.3.0`.
 - Dev dependencies moved to the 0.4.0-rc.1 packages, with `dsh-agent-loop`
   added for local type-checking of the dispatcher.
+- Added `@deepseek-ai/dsh-typert-protocol` for the Pi management Host RPC.
 
 ## DSH 0.3.x port and mode-aware routing (0.3.0)
 
