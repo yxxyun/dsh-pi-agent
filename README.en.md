@@ -46,7 +46,7 @@ If the profile's `cordis.patch.yml` already contains a manual `- insert:` block 
 
 1. Install and enable the plugin, then restart DSH or create a new session.
 2. Change DSH's **default preset** to **PI 模式** (`pi`) first, then start a **new session** using that default preset. Only sessions started this way are driven by Pi. A session started under another preset keeps using DSH's native loop even if you switch it to PI mode later; for Pi, start a new session under the PI default preset.
-3. Old plugin sessions built under `~/.dsh/pi-sessions/` are not migrated; create a new PI-mode session.
+3. Old plugin sessions built under `~/.dsh/pi-sessions/` are not migrated; follow step 2 to change the default preset to PI mode first, then create a new session.
 4. Resuming Pi's native context requires the same DSH session id and the same working directory.
 
 ### Legacy Pi-for-everything mode
@@ -147,7 +147,7 @@ Secret fields in `models.json` and `mcp.json` are shown as `***` and restored fr
 - **Pi's bash is controlled by Pi settings**: `shellPath` and `shellCommandPrefix` can be set in `settings`; otherwise Pi's original agent-directory settings or platform defaults apply.
 - **DSH prompts and tools are not injected into Pi**: Pi sessions use the system prompt, tools, context files, and extensions Pi loads itself; DSH's `dsh-system-prompt` and native tool surface do not enter that session.
 - **Credentials and extensions remain Pi-managed**: the plugin does not copy API keys; `models.json`, `auth.json`, installed extensions, and session files stay in Pi's agent directory.
-- **Preset ownership is fixed**: after a session is created under a native preset, switching presets later does not replace the created Agent's engine; start a new PI-mode session.
+- **Preset ownership is fixed**: you must change the default preset to PI mode before creating a new session; a session created under another preset keeps its engine even if switched to PI mode later. For Pi, follow step 2 under Usage to create a new session.
 - **Old sessions are not migrated**: sessions created under the earlier `~/.dsh/pi-sessions/` rebuild scheme are not migrated automatically.
 
 ## Subagents (optional)
